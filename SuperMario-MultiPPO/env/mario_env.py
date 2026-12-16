@@ -53,9 +53,11 @@ JUMP_PENALTY_NEAR_OBSTACLE = 2.0
 
 # Per-frame bonus for running forward on the ground (reward v8). Only paid when the frame
 # also made new forward progress, so standing still on the ground earns nothing.
-# Max dash speed is 2.4 px/frame (+2.4 progress, +0.96 velocity reward), so 0.3 adds ~9%
-# for staying on the ground; a ~60-frame hop forgoes ~18 on top of the -20 take-off cost.
-GROUND_RUN_REWARD = 0.3
+# Max dash speed is 2.4 px/frame (+2.4 progress, +0.96 velocity reward), so 0.8 adds ~24%
+# for staying on the ground; a ~60-frame hop forgoes ~48 on top of the take-off cost. Still far
+# below any death penalty (500), so jumping over a goomba or pit stays clearly worth it.
+# v13: raised from 0.3 (~9%) because the agent still hopped far more than the course needs.
+GROUND_RUN_REWARD = 0.8
 
 # 1985 NES Color Palette
 NES_SKY = (92, 148, 252)
