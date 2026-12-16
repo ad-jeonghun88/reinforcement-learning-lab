@@ -281,6 +281,7 @@ if __name__ == "__main__":
     parser.add_argument("--load", type=str, default=None, help="Model checkpoint path (alias for --model)")
     parser.add_argument("--multi", action="store_true", help="Launch 8-screen split-grid playback mode")
     parser.add_argument("--num_envs", type=int, default=8, help="Number of parallel environments for multi mode")
+    parser.add_argument("--frame-skip", type=int, default=4, help="Frame skip matching trained model (default: 4)")
     parser.add_argument("--human", action="store_true", help="Manual keyboard joypad mode")
 
     args = parser.parse_args()

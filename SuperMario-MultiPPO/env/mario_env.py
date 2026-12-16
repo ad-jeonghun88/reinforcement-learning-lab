@@ -815,8 +815,9 @@ class MarioEnvironment:
     Unified Multi-Stage Mario Environment supporting official NES emulator
     or High-Fidelity 16x16 / 16x32 Multi-Stage Sprite Engine.
     """
-    def __init__(self, stage: str = "1-1", use_gym_if_available: bool = False):
+    def __init__(self, stage: str = "1-1", use_gym_if_available: bool = False, frame_skip: int = 4):
         self.stage = stage
+        self.frame_skip = max(1, int(frame_skip))
         self.use_gym = False
         self.gym_env = None
 
@@ -858,16 +859,25 @@ class MarioEnvironment:
             self.reset()
 
     def step(self, action: int) -> Tuple[np.ndarray, float, bool, Dict[str, Any]]:
-        if self.use_gym:
-            obs, reward, done, info = self.gym_env.step(action)
-            self.current_rgb_frame = obs
-            stacked_state = self.frame_stacker.step(self.current_rgb_frame)
-            info["rgb_screen"] = self.current_rgb_frame
-            info["progress"] = min(100.0, (info.get("x_pos", 0) / 2800.0) * 100.0)
-            return stacked_state, reward, done, info
-        else:
-            reward, done, info = self.engine.step(action)
+        total_reward = 0.0
+        done = False
+        info: Dict[str, Any] = {}
+
+        for _ in range(self.frame_skip):
+            if self.use_gym:
+                obs, r, done, info = self.gym_env.step(action)
+                self.current_rgb_frame = obs
+                total_reward += r
+            else:
+                r, done, info = self.engine.step(action)
+                total_reward += r
+            if done:
+                break
+
+        if not self.use_gym:
             self.current_rgb_frame = self.engine.render_rgb_screen()
-            stacked_state = self.frame_stacker.step(self.current_rgb_frame)
-            info["rgb_screen"] = self.current_rgb_frame
-            return stacked_state, reward, done, info
+        stacked_state = self.frame_stacker.step(self.current_rgb_frame)
+        info["rgb_screen"] = self.current_rgb_frame
+        if self.use_gym:
+            info["progress"] = min(100.0, (info.get("x_pos", 0) / 2800.0) * 100.0)
+        return stacked_state, total_reward, done, info

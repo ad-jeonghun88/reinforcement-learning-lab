@@ -24,8 +24,9 @@ from models.ppo_agent import MultiMarioPPOAgent
 def evaluate_mario_stages(
     agent: MultiMarioPPOAgent,
     stages: List[str],
-    max_steps: int = 1800,
+    max_steps: int = 600,
     deterministic: bool = True,
+    frame_skip: int = 4,
 ) -> Dict[str, Any]:
     """Runs evaluation across all target stages and returns composite generalization metrics."""
     results = []
@@ -34,7 +35,7 @@ def evaluate_mario_stages(
     total_rew = 0.0
 
     for st in stages:
-        env = MarioEnvironment(stage=st)
+        env = MarioEnvironment(stage=st, frame_skip=frame_skip)
         state = env.reset()
         ep_reward = 0.0
         info = {"x_pos": 40.0, "progress": 0.0, "flag": False}
@@ -110,18 +111,19 @@ def run_multi_mario_training(
     snapshot_dir: str = "models/snapshots_mario",
     speed_mult_init: int = 1,
     auto_record: bool = False,
+    frame_skip: int = 4,
 ) -> Dict[str, Any]:
     eval_stages = list(ALL_STAGES) if stage == "all" else [stage]
 
     print("=" * 78)
     print(f"🍄  SuperMario-MultiPPO: [{num_envs}개 동시 병렬 화면] [{stage}] 멀티스테이지 PPO 훈련")
-    print(f"• 스테이지 구성: {', '.join(eval_stages)} | 업데이트: {total_updates}회 | 롤아웃: {rollout_steps}×{num_envs}={rollout_steps * num_envs}스텝")
-    print(f"• LR: {lr} -> 3e-5 (Cosine) | Entropy: 0.070 -> 0.012 | RScale: 0.1 | Eval: 매 {eval_every}회")
+    print(f"• 스테이지: {', '.join(eval_stages)} | FrameSkip: {frame_skip} (8-Stack = {8 * frame_skip}프레임/{8 * frame_skip / 60:.2f}초) | 업데이트: {total_updates}회")
+    print(f"• 롤아웃: {rollout_steps}×{num_envs}={rollout_steps * num_envs}스텝 | LR: {lr} -> 3e-5 (Cosine) | Entropy: 0.070 -> 0.012 | RScale: 0.1")
     if snapshot_every > 0:
         print(f"• 녹화용 스냅샷 저장: 매 {snapshot_every} 업데이트 -> {snapshot_dir}/")
     print("=" * 78, flush=True)
 
-    vec_env = VectorizedMarioEnv(num_envs=num_envs, stage=stage)
+    vec_env = VectorizedMarioEnv(num_envs=num_envs, stage=stage, frame_skip=frame_skip)
     agent = MultiMarioPPOAgent(
         in_channels=8,
         num_actions=8,
@@ -147,7 +149,7 @@ def run_multi_mario_training(
         agent.save(init_snap)
         print(f"📸 초기 스냅샷 저장: {init_snap}", flush=True)
 
-    best_eval = evaluate_mario_stages(agent, eval_stages)
+    best_eval = evaluate_mario_stages(agent, eval_stages, frame_skip=frame_skip)
     print_eval_table(0, best_eval, label="BASELINE")
     best_score_tuple = best_eval["score_tuple"]
 
@@ -270,7 +272,7 @@ def run_multi_mario_training(
                 )
 
             if (eval_every > 0 and update % eval_every == 0) or update == total_updates:
-                cur_eval = evaluate_mario_stages(agent, eval_stages)
+                cur_eval = evaluate_mario_stages(agent, eval_stages, frame_skip=frame_skip)
                 print_eval_table(update, cur_eval, label="EVAL")
                 if cur_eval["score_tuple"] > best_score_tuple:
                     best_score_tuple = cur_eval["score_tuple"]
@@ -310,6 +312,7 @@ if __name__ == "__main__":
     parser.add_argument("--snapshot-every", type=int, default=25, help="Save milestone snapshot every N updates")
     parser.add_argument("--snapshot-dir", type=str, default="models/snapshots_mario", help="Snapshot directory")
     parser.add_argument("--speed", type=int, default=1, choices=[1, 5, 20], help="Initial GUI speed multiplier")
+    parser.add_argument("--frame-skip", type=int, default=4, help="Repeat each action for N NES frames (default: 4)")
     parser.add_argument("--record", action="store_true", help="Auto-start MP4 recording on launch")
     parser.add_argument("--headless", action="store_true", help="Headless ultra-speed mode")
 
@@ -328,4 +331,5 @@ if __name__ == "__main__":
         snapshot_dir=args.snapshot_dir,
         speed_mult_init=args.speed,
         auto_record=args.record,
+        frame_skip=args.frame_skip,
     )
