@@ -18,12 +18,14 @@ from env.wrappers import FrameStackWrapper
 # The old -40 death penalty cost only ~5% of that, which made reckless dash-jump spamming
 # the best strategy. -250 makes a death cost about as much as 250 px of progress.
 DEATH_PENALTY = 250.0
-# Must not be weaker than DEATH_PENALTY, or standing still until the stuck timeout
-# becomes a cheaper way out than risking a jump (the v4 "버티기 꼼수").
-STUCK_PENALTY = 250.0
 # Falling into a pit costs more than other deaths (reward v9). 15 of 19 deaths of the v8 best
 # model (update 60, 5 stochastic episodes per stage) were pits.
 PIT_DEATH_PENALTY = 500.0
+# Must be at least the LARGEST death penalty, or standing still until the stuck timeout becomes
+# a cheaper way out than risking a jump (the v4 "버티기 꼼수"). v9 raised PIT_DEATH_PENALTY to
+# 500 but left this at 250, and v10 learned to wait at pit / lava edges in 1-2 and 1-4 until
+# the timeout (most evaluation episodes there ended "stuck"). Enforced by a unit test.
+STUCK_PENALTY = 500.0
 
 # Enemy rewards (reward v10). Passing a live goomba without touching it used to earn nothing,
 # so dodging was never praised. Stomping stays above passing so it is still preferred.

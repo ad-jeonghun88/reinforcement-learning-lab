@@ -58,5 +58,12 @@ class TestVectorizedMarioPPO(unittest.TestCase):
         self.assertEqual(frames[0].shape, (240, 256, 3))
 
 
+
+class TestRewardBalance(unittest.TestCase):
+    def test_stuck_penalty_not_weaker_than_any_death(self):
+        # Otherwise waiting for the stuck timeout beats risking a jump (stalling exploit).
+        from env.mario_env import DEATH_PENALTY, PIT_DEATH_PENALTY, STUCK_PENALTY
+        self.assertGreaterEqual(STUCK_PENALTY, max(DEATH_PENALTY, PIT_DEATH_PENALTY))
+
 if __name__ == "__main__":
     unittest.main()
