@@ -24,6 +24,16 @@ STUCK_PENALTY = 250.0
 # Falling into a pit costs more than other deaths (reward v9). 15 of 19 deaths of the v8 best
 # model (update 60, 5 stochastic episodes per stage) were pits.
 PIT_DEATH_PENALTY = 500.0
+
+# Enemy rewards (reward v10). Passing a live goomba without touching it used to earn nothing,
+# so dodging was never praised. Stomping stays above passing so it is still preferred.
+GOOMBA_PASS_REWARD = 10.0
+GOOMBA_STOMP_REWARD = 25.0
+# Super Mario hit by a goomba only shrank, at no cost, so it could bump into enemies freely.
+SUPER_HIT_PENALTY = 50.0
+# Paid once per pipe passed. Before v10 the +2 was paid on every forward frame once any pipe
+# had been passed, roughly adding +2 per frame for the rest of the stage (unintended).
+PIPE_CLEAR_REWARD = 2.0
 CLEAR_REWARD = 150.0
 CLEAR_REWARD_SUPER = 300.0
 
@@ -215,6 +225,7 @@ class RetroMario11Engine:
         self.jump_count = 0
         self.died_in_pit = False
         self.cleared_pipes: Set[int] = set()
+        self.passed_goombas: Set[int] = set()
 
         self._setup_stage_geometry(stage)
         self.reset()
@@ -343,6 +354,7 @@ class RetroMario11Engine:
         self.jump_count = 0
         self.died_in_pit = False
         self.cleared_pipes.clear()
+        self.passed_goombas.clear()
 
         for b in self.blocks:
             if len(b) > 4:
@@ -493,6 +505,7 @@ class RetroMario11Engine:
                         self.vx = 0.0
 
         # 4. Pipe Collisions
+        reward_pipe = 0.0
         for p_idx, (pipe_x, pipe_h) in enumerate(self.pipes):
             pipe_top = self.ground_y - pipe_h
             pipe_stand_y = pipe_top - m_height
@@ -512,6 +525,7 @@ class RetroMario11Engine:
 
             if self.x > pipe_x + 30.0 and p_idx not in self.cleared_pipes:
                 self.cleared_pipes.add(p_idx)
+                reward_pipe += PIPE_CLEAR_REWARD
 
         # 5. Mushrooms
         reward_item = 0.0
@@ -532,7 +546,8 @@ class RetroMario11Engine:
 
         # 6. Enemies & Bowser Boss
         reward_stomp = 0.0
-        for g in self.goombas:
+        reward_enemy = 0.0
+        for g_idx, g in enumerate(self.goombas):
             if g["alive"]:
                 g["x"] += g["vx"]
                 is_boss = g.get("boss", False)
@@ -546,14 +561,25 @@ class RetroMario11Engine:
                         g["alive"] = False
                         self.vy = -5.5
                         self.score += 100
-                        reward_stomp += 15.0
+                        reward_stomp += GOOMBA_STOMP_REWARD
                     elif self.invincible_timer <= 0:
                         if self.is_super:
+                            reward_enemy -= SUPER_HIT_PENALTY
                             self.is_super = False
                             self.invincible_timer = 40
                             self.vy = -3.0
                         else:
                             self.is_dead = True
+
+        # Dodge reward: once per live goomba that Mario gets fully past without dying.
+        if not self.is_dead:
+            for g_idx, g in enumerate(self.goombas):
+                if not g["alive"] or g_idx in self.passed_goombas:
+                    continue
+                hit_w = 24.0 if g.get("boss", False) else 14.0
+                if self.x > g["x"] + hit_w:
+                    self.passed_goombas.add(g_idx)
+                    reward_enemy += GOOMBA_PASS_REWARD
 
         # 7. Flagpole / Axe Clear
         if self.x >= self.flagpole_x:
@@ -619,9 +645,10 @@ class RetroMario11Engine:
         living_penalty = 0.0 if progress > 0 else -0.02
         ground_reward = GROUND_RUN_REWARD if (self.is_grounded and progress > 0) else 0.0
 
-        reward = progress * 1.00 + vel_reward + living_penalty + jump_cost + ground_reward + reward_stomp + reward_item + reward_block
-        if len(self.cleared_pipes) > 0 and progress > 0:
-            reward += 2.0
+        reward = (
+            progress * 1.00 + vel_reward + living_penalty + jump_cost + ground_reward
+            + reward_stomp + reward_enemy + reward_pipe + reward_item + reward_block
+        )
 
         if self.has_won:
             # Double victory jackpot when clearing the stage intact as Super Mario!
