@@ -14,9 +14,10 @@ ALL_STAGES = ["1-1", "1-2", "1-3", "1-4"]
 
 
 class VectorizedMarioEnv:
-    def __init__(self, num_envs: int = 8, stage: str = "1-1", stages: List[str] = None):
+    def __init__(self, num_envs: int = 8, stage: str = "1-1", stages: List[str] = None, frame_skip: int = 4):
         self.num_envs = num_envs
         self.stage = stage
+        self.frame_skip = max(1, int(frame_skip))
         if stages is not None and len(stages) > 0:
             self.env_stages = [stages[i % len(stages)] for i in range(num_envs)]
         elif stage == "all":
@@ -24,7 +25,7 @@ class VectorizedMarioEnv:
         else:
             self.env_stages = [stage for _ in range(num_envs)]
 
-        self.envs = [MarioEnvironment(stage=st) for st in self.env_stages]
+        self.envs = [MarioEnvironment(stage=st, frame_skip=self.frame_skip) for st in self.env_stages]
 
         # Tracking state
         self.current_states = np.zeros((num_envs, 8, 84, 84), dtype=np.float32)

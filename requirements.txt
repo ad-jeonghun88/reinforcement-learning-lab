@@ -1,0 +1,18 @@
+# ==============================================================================
+# Reinforcement Learning Lab — Unified Python Dependencies
+# Supports: AutoRacer-DQN, SuperMario-PPO, SuperMario-MultiPPO, Survivor-PPO
+# ==============================================================================
+
+# Core Deep RL & Visualization
+torch>=2.0.0
+pygame>=2.5.0
+numpy>=1.24.0
+matplotlib>=3.7.0
+Pillow>=10.0.0
+
+# Presentation (.pptx) Generator Scripts
+python-pptx>=0.6.23
+
+# Optional: Official NES Emulator backend for SuperMario (built-in engine works without these)
+# gym-super-mario-bros>=7.4.0
+# nes-py>=8.2.1
