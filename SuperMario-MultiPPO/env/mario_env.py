@@ -13,6 +13,32 @@ import numpy as np
 from env.actions import NES_ACTIONS, NUM_ACTIONS
 from env.wrappers import FrameStackWrapper
 
+# Terminal rewards (reward v6, see REWARD_ENGINEERING_HISTORY.txt).
+# Progress pays +1 per pixel, so an episode that dies at x=800 has already banked ~+800.
+# The old -40 death penalty cost only ~5% of that, which made reckless dash-jump spamming
+# the best strategy. -250 makes a death cost about as much as 250 px of progress.
+DEATH_PENALTY = 250.0
+# Must not be weaker than DEATH_PENALTY, or standing still until the stuck timeout
+# becomes a cheaper way out than risking a jump (the v4 "버티기 꼼수").
+STUCK_PENALTY = 250.0
+CLEAR_REWARD = 150.0
+CLEAR_REWARD_SUPER = 300.0
+
+# Jump cost, charged once per take-off (reward v7).
+# The previous model took off every ~20 agent steps (bunny-hopping), and one ~20-step arc
+# earns ~+260 progress reward, so the old -0.5 was ~0.2% of it. -20 is ~8%: blind hops get
+# expensive, while a hop that avoids a death (-250) is still clearly worth it.
+JUMP_PENALTY = 20.0
+# Smaller cost when a goomba / pipe / pit / '?' block is ahead. Never a bonus: the old +0.2
+# rewarded spam because the "obstacle ahead" windows (26-75 px) are wide.
+JUMP_PENALTY_NEAR_OBSTACLE = 2.0
+
+# Per-frame bonus for running forward on the ground (reward v8). Only paid when the frame
+# also made new forward progress, so standing still on the ground earns nothing.
+# Max dash speed is 2.4 px/frame (+2.4 progress, +0.96 velocity reward), so 0.3 adds ~9%
+# for staying on the ground; a ~60-frame hop forgoes ~18 on top of the -20 take-off cost.
+GROUND_RUN_REWARD = 0.3
+
 # 1985 NES Color Palette
 NES_SKY = (92, 148, 252)
 NES_BLACK = (0, 0, 0)
@@ -183,6 +209,7 @@ class RetroMario11Engine:
 
         self.max_x_reached = 40.0
         self.stuck_steps = 0
+        self.jump_count = 0
         self.cleared_pipes: Set[int] = set()
 
         self._setup_stage_geometry(stage)
@@ -309,6 +336,7 @@ class RetroMario11Engine:
         self.anim_frame = 0
         self.max_x_reached = 40.0
         self.stuck_steps = 0
+        self.jump_count = 0
         self.cleared_pipes.clear()
 
         for b in self.blocks:
@@ -381,15 +409,16 @@ class RetroMario11Engine:
         else:
             self.vx *= 0.88
 
-        if action in [2, 4, 5, 7] and self.is_grounded:
+        # Recorded here because is_grounded is already False by the time the reward is computed
+        # (that made the old jump cost dead code: it checked `self.is_grounded` after take-off).
+        took_off = action in [2, 4, 5, 7] and self.is_grounded
+        if took_off:
             self.vy = jump_force
             self.is_grounded = False
+            self.jump_count += 1
 
-        if not self.is_grounded:
-            if action in [1, 2, 3, 4]:
-                self.vx += 0.10
-            elif action in [6, 7]:
-                self.vx -= 0.10
+        # (reward v8) The extra +/-0.10 air acceleration was removed: on top of the normal accel
+        # it made hopping reach top speed faster than running, which rewarded jump spam.
 
         # Authentic 1985 NES Speeds: Walk=1.5px/f, Dash=2.4px/f
         max_vx = 2.40 if (action in [3, 4]) else 1.50
@@ -569,22 +598,23 @@ class RetroMario11Engine:
 
         # Jump effort cost (breaks blind jump-spamming so CNN must read 8-frame visual obstacles)
         jump_cost = 0.0
-        if action in [2, 4, 5, 7] and self.is_grounded:
-            jump_cost = 0.20 if has_obstacle_ahead else -0.50
+        if took_off:
+            jump_cost = -(JUMP_PENALTY_NEAR_OBSTACLE if has_obstacle_ahead else JUMP_PENALTY)
 
         living_penalty = 0.0 if progress > 0 else -0.02
+        ground_reward = GROUND_RUN_REWARD if (self.is_grounded and progress > 0) else 0.0
 
-        reward = progress * 1.00 + vel_reward + living_penalty + jump_cost + reward_stomp + reward_item + reward_block
+        reward = progress * 1.00 + vel_reward + living_penalty + jump_cost + ground_reward + reward_stomp + reward_item + reward_block
         if len(self.cleared_pipes) > 0 and progress > 0:
             reward += 2.0
 
         if self.has_won:
             # Double victory jackpot when clearing the stage intact as Super Mario!
-            reward += 300.0 if self.is_super else 150.0
+            reward += CLEAR_REWARD_SUPER if self.is_super else CLEAR_REWARD
         elif self.is_dead:
-            reward -= 40.0
+            reward -= DEATH_PENALTY
         elif is_stuck:
-            reward -= 25.0
+            reward -= STUCK_PENALTY
 
         done = self.is_dead or self.has_won or is_stuck or (self.time_left <= 0)
 
@@ -593,6 +623,7 @@ class RetroMario11Engine:
             "flag": self.has_won,
             "dead": self.is_dead,
             "stuck": is_stuck,
+            "jumps": self.jump_count,
             "is_super": self.is_super,
             "stage": self.stage,
             "score": self.score,
