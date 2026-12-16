@@ -1,0 +1,40 @@
+# 🍄 SuperMario-MultiPPO: 8-Screen Parallel Vectorized Deep RL
+
+PyTorch 기반 $2 \times 4$ 그리드 8개 독립 병렬 게임 환경과 단일 공유 Nature CNN(Shared Model)을 결합한 차세대 벡터화 슈퍼마리오 딥 강화학습 시스템.
+
+---
+
+## 🌟 핵심 기능
+
+1. **8개 독립 게임 환경 병렬 실행 (Vectorized Mario Env)**
+   - 8명의 마리오가 각자 독립된 물리 세계에서 동시에 질주
+   - 1명이 사망해도 즉시 개별 자동 리셋(Auto-Reset)되며 나머지 7명은 계속 진행
+2. **단일 공유 신경망 (Shared Nature CNN PPO)**
+   - 8개 화면의 상태 텐서 `(8, 8, 84, 84)`를 1번의 GPU/MPS 연산으로 일괄 처리
+   - 8명의 다채로운 경험(초반, 중반, 후반 계단)을 모아 PPO 일괄 역전파
+3. **📺 60 FPS 8분할 실시간 멀티 뷰어**
+   - $2 \times 4$ 그리드 분할 화면 + 실시간 8개 개별 텔레메트리
+   - 우측 통합 마스터 대시보드 (통합 에피소드, 최고 거리, 평균 보상, 손실값, FPS)
+
+---
+
+## 🚀 빠른 시작
+
+```bash
+cd SuperMario-MultiPPO
+
+# 1. 통합 인터랙티브 메뉴 실행
+python main.py
+
+# 2. 60 FPS 8분할 화면 챔피언 자율 플레이 시연
+python play.py
+
+# 3. 실시간 GUI 8분할 화면 PPO 병렬 훈련
+python train.py
+
+# 4. 초고속 백그라운드 8-병렬 무화면 훈련
+python train.py --headless --updates 300
+
+# 5. 기존 챔피언 뇌로 1-2 지하 동굴 8-병렬 전이 훈련
+python train.py --stage 1-2
+```

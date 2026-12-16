@@ -1,0 +1,88 @@
+"""
+Vectorized Multi-Environment Manager for Super Mario Bros.
+Manages N parallel independent Mario environments, executing simultaneous batch steps
+and automatic individual environment resets.
+"""
+
+from typing import List, Tuple, Dict, Any
+import numpy as np
+
+from env.mario_env import MarioEnvironment
+
+
+ALL_STAGES = ["1-1", "1-2", "1-3", "1-4"]
+
+
+class VectorizedMarioEnv:
+    def __init__(self, num_envs: int = 8, stage: str = "1-1", stages: List[str] = None):
+        self.num_envs = num_envs
+        self.stage = stage
+        if stages is not None and len(stages) > 0:
+            self.env_stages = [stages[i % len(stages)] for i in range(num_envs)]
+        elif stage == "all":
+            self.env_stages = [ALL_STAGES[i % len(ALL_STAGES)] for i in range(num_envs)]
+        else:
+            self.env_stages = [stage for _ in range(num_envs)]
+
+        self.envs = [MarioEnvironment(stage=st) for st in self.env_stages]
+
+        # Tracking state
+        self.current_states = np.zeros((num_envs, 8, 84, 84), dtype=np.float32)
+        self.last_infos = [{} for _ in range(num_envs)]
+        self.ep_rewards = np.zeros(num_envs, dtype=np.float32)
+        self.episodes_completed = 0
+
+    def set_stage(self, stage: str):
+        self.stage = stage
+        if stage == "all":
+            self.env_stages = [ALL_STAGES[i % len(ALL_STAGES)] for i in range(self.num_envs)]
+        else:
+            self.env_stages = [stage for _ in range(self.num_envs)]
+        for env, st in zip(self.envs, self.env_stages):
+            env.set_stage(st)
+
+    def reset(self) -> np.ndarray:
+        """Resets all N environments and returns batched state (N, 8, 84, 84)."""
+        for i, env in enumerate(self.envs):
+            self.current_states[i] = env.reset()
+            self.last_infos[i] = {"x_pos": 40.0, "progress": 0.0, "score": 0, "time": 400, "stage": self.env_stages[i]}
+            self.ep_rewards[i] = 0.0
+        return self.current_states.copy()
+
+    def step(self, actions: List[int]) -> Tuple[np.ndarray, np.ndarray, np.ndarray, List[Dict[str, Any]]]:
+        """
+        Executes 1 simultaneous step across all N environments.
+        Returns:
+            - next_states: (N, 8, 84, 84)
+            - rewards: (N,)
+            - dones: (N,)
+            - infos: List of N info dicts
+        Auto-resets any individual environment where done == True.
+        """
+        rewards = np.zeros(self.num_envs, dtype=np.float32)
+        dones = np.zeros(self.num_envs, dtype=bool)
+        infos = []
+
+        for i, (env, action) in enumerate(zip(self.envs, actions)):
+            next_state, reward, done, info = env.step(action)
+            rewards[i] = reward
+            dones[i] = done
+            self.ep_rewards[i] += reward
+            self.last_infos[i] = info
+
+            if done:
+                # Individual environment auto-reset
+                self.episodes_completed += 1
+                info["episode_reward"] = float(self.ep_rewards[i])
+                info["episode_x_pos"] = float(info.get("x_pos", 0.0))
+                self.ep_rewards[i] = 0.0
+                next_state = env.reset()
+
+            self.current_states[i] = next_state
+            infos.append(info)
+
+        return self.current_states.copy(), rewards, dones, infos
+
+    def get_rgb_frames(self) -> List[np.ndarray]:
+        """Returns the list of N (240, 256, 3) RGB screen arrays for GUI multi-rendering."""
+        return [env.current_rgb_frame for env in self.envs]
