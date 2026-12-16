@@ -75,7 +75,7 @@ def evaluate_mario_stages(
             if is_clear:
                 end_reasons["clear"] += 1
             elif info.get("dead", False):
-                end_reasons["dead"] += 1
+                end_reasons["pit" if info.get("pit_death", False) else "dead"] += 1
             elif info.get("stuck", False):
                 end_reasons["stuck"] += 1
             else:

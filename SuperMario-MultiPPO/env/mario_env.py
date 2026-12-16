@@ -21,6 +21,9 @@ DEATH_PENALTY = 250.0
 # Must not be weaker than DEATH_PENALTY, or standing still until the stuck timeout
 # becomes a cheaper way out than risking a jump (the v4 "버티기 꼼수").
 STUCK_PENALTY = 250.0
+# Falling into a pit costs more than other deaths (reward v9). 15 of 19 deaths of the v8 best
+# model (update 60, 5 stochastic episodes per stage) were pits.
+PIT_DEATH_PENALTY = 500.0
 CLEAR_REWARD = 150.0
 CLEAR_REWARD_SUPER = 300.0
 
@@ -210,6 +213,7 @@ class RetroMario11Engine:
         self.max_x_reached = 40.0
         self.stuck_steps = 0
         self.jump_count = 0
+        self.died_in_pit = False
         self.cleared_pipes: Set[int] = set()
 
         self._setup_stage_geometry(stage)
@@ -337,6 +341,7 @@ class RetroMario11Engine:
         self.max_x_reached = 40.0
         self.stuck_steps = 0
         self.jump_count = 0
+        self.died_in_pit = False
         self.cleared_pipes.clear()
 
         for b in self.blocks:
@@ -447,6 +452,7 @@ class RetroMario11Engine:
         if self.is_in_pit(self.x + 8.0):
             if self.y > 230.0:
                 self.is_dead = True
+                self.died_in_pit = True
         else:
             ground_stand_y = self.ground_y - m_height
             if self.y >= ground_stand_y:
@@ -565,8 +571,17 @@ class RetroMario11Engine:
             if self.stuck_steps >= 240:  # ~4.0 seconds of stagnation before timeout
                 is_stuck = True
 
+        # (reward v9) Below ground level over a pit Mario can only fall, but he kept drifting right
+        # for 5-7 agent steps before the death check (y > 230) and earned +50..+124 of progress
+        # reward on the way down, which softened the death penalty. Pay nothing while falling.
+        is_falling_in_pit = self.is_in_pit(self.x + 8.0) and self.y > self.ground_y - m_height
+        if is_falling_in_pit:
+            progress = 0.0
+
         # Forward velocity reward (encourages fast sprinting right, gentle backwards guidance)
-        if self.vx > 0.2:
+        if is_falling_in_pit:
+            vel_reward = 0.0
+        elif self.vx > 0.2:
             vel_reward = self.vx * 0.40
         else:
             vel_reward = -0.05
@@ -612,7 +627,7 @@ class RetroMario11Engine:
             # Double victory jackpot when clearing the stage intact as Super Mario!
             reward += CLEAR_REWARD_SUPER if self.is_super else CLEAR_REWARD
         elif self.is_dead:
-            reward -= DEATH_PENALTY
+            reward -= PIT_DEATH_PENALTY if self.died_in_pit else DEATH_PENALTY
         elif is_stuck:
             reward -= STUCK_PENALTY
 
@@ -624,6 +639,7 @@ class RetroMario11Engine:
             "dead": self.is_dead,
             "stuck": is_stuck,
             "jumps": self.jump_count,
+            "pit_death": self.died_in_pit,
             "is_super": self.is_super,
             "stage": self.stage,
             "score": self.score,
