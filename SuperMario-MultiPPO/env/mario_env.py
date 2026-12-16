@@ -17,7 +17,10 @@ from env.wrappers import FrameStackWrapper
 # Progress pays +1 per pixel, so an episode that dies at x=800 has already banked ~+800.
 # The old -40 death penalty cost only ~5% of that, which made reckless dash-jump spamming
 # the best strategy. -250 makes a death cost about as much as 250 px of progress.
-DEATH_PENALTY = 250.0
+# v12: raised to 500 to match the pit and stuck penalties. At 250 an enemy collision was the
+# cheapest way to end an episode, and the v11 best (update 1200, 5 stochastic episodes per
+# stage) ran into enemies in 4/5 episodes on 1-1 and 3/5 on 1-4.
+DEATH_PENALTY = 500.0
 # Falling into a pit costs more than other deaths (reward v9). 15 of 19 deaths of the v8 best
 # model (update 60, 5 stochastic episodes per stage) were pits.
 PIT_DEATH_PENALTY = 500.0
