@@ -39,6 +39,12 @@ SUPER_HIT_PENALTY = 50.0
 # Paid once per pipe passed. Before v10 the +2 was paid on every forward frame once any pipe
 # had been passed, roughly adding +2 per frame for the rest of the stage (unintended).
 PIPE_CLEAR_REWARD = 2.0
+# (v17) Paid once per pit / lava gap when Mario lands on solid ground past its far edge. Before
+# this, a doomed jump earned the same in-air progress as a good one until the fall, so the only
+# signal was the delayed -500 and pit falls stayed the top cause of death (v16: 79 of 120
+# evaluation episodes over 5 evaluations). Between the goomba rewards (10/25) and the pit
+# death penalty (500).
+PIT_CLEAR_REWARD = 100.0
 CLEAR_REWARD = 150.0
 CLEAR_REWARD_SUPER = 300.0
 
@@ -235,6 +241,7 @@ class RetroMario11Engine:
         self.died_in_pit = False
         self.cleared_pipes: Set[int] = set()
         self.passed_goombas: Set[int] = set()
+        self.cleared_pits: Set[int] = set()
 
         self._setup_stage_geometry(stage)
         self.reset()
@@ -365,6 +372,7 @@ class RetroMario11Engine:
         self.died_in_pit = False
         self.cleared_pipes.clear()
         self.passed_goombas.clear()
+        self.cleared_pits.clear()
 
         for b in self.blocks:
             if len(b) > 4:
@@ -602,6 +610,14 @@ class RetroMario11Engine:
                     self.passed_goombas.add(g_idx)
                     reward_enemy += GOOMBA_PASS_REWARD
 
+        # Pit clear reward: once per gap, on landing on the ground past its far edge.
+        reward_pit = 0.0
+        if self.is_grounded and not self.is_dead:
+            for p_idx, (_, p_end) in enumerate(self.pits):
+                if p_idx not in self.cleared_pits and self.x + 8.0 > p_end:
+                    self.cleared_pits.add(p_idx)
+                    reward_pit += PIT_CLEAR_REWARD
+
         # 7. Flagpole / Axe Clear
         if self.x >= self.flagpole_x:
             self.has_won = True
@@ -668,7 +684,7 @@ class RetroMario11Engine:
 
         reward = (
             progress * 1.00 + vel_reward + living_penalty + jump_cost + ground_reward
-            + reward_stomp + reward_enemy + reward_pipe + reward_item + reward_block
+            + reward_stomp + reward_enemy + reward_pipe + reward_item + reward_block + reward_pit
         )
 
         if self.has_won:
