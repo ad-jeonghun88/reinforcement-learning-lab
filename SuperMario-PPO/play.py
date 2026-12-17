@@ -18,20 +18,23 @@ def run_playback(
     stage: str = "1-1",
     model_path: str = "models/champion_mario.pth",
     human_mode: bool = False,
+    frame_skip: int = 4,
 ):
     print("=" * 70)
     print(f"🍄  SuperMario-PPO: [{stage}] 60 FPS 마리오 자율 플레이 시연 시작")
     print("=" * 70, flush=True)
 
     from env.actions import ACTIONS_NAMES
-    env = MarioEnvironment(stage=stage)
+    env = MarioEnvironment(stage=stage, frame_skip=frame_skip)
     agent = MarioPPOAgent(in_channels=8, num_actions=len(ACTIONS_NAMES))
 
     if not os.path.exists(model_path) and os.path.exists("models/best_mario.pth"):
         model_path = "models/best_mario.pth"
 
     if os.path.exists(model_path):
-        agent.load(model_path)
+        if not agent.load(model_path):
+            # 옛 6 행동 모델이면 무작위 가중치로 "로드 성공"처럼 보이지 않게 멈춘다.
+            raise SystemExit(f"❌ 모델 로드 실패: {model_path} (6 행동으로 학습된 옛 모델은 8 행동 환경에서 쓸 수 없습니다. 새로 학습하세요.)")
         print(f"✓ 학습된 챔피언 마리오 모델 로드 성공: {model_path} (결정론적 모드)", flush=True)
     else:
         print(f"⚠️ 모델 파일({model_path})이 없습니다. 초기 상태로 시작합니다.", flush=True)
@@ -165,10 +168,11 @@ def run_playback(
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="SuperMario-PPO Playback")
-    parser.add_argument("--stage", type=str, default="1-1", choices=["1-1", "1-2", "1-4"], help="Stage name")
+    parser.add_argument("--stage", type=str, default="1-1", choices=["1-1", "1-2", "1-3", "1-4"], help="Stage name")
     parser.add_argument("--model", type=str, default="models/champion_mario.pth", help="Model checkpoint path")
     parser.add_argument("--load", type=str, default=None, help="Model checkpoint path (alias for --model)")
     parser.add_argument("--human", action="store_true", help="Manual keyboard joypad mode")
+    parser.add_argument("--frame-skip", type=int, default=4, help="Frame skip matching the trained model (default: 4)")
 
     args = parser.parse_args()
     model_to_load = args.load if args.load is not None else args.model
@@ -176,4 +180,5 @@ if __name__ == "__main__":
         stage=args.stage,
         model_path=model_to_load,
         human_mode=args.human,
+        frame_skip=args.frame_skip,
     )
