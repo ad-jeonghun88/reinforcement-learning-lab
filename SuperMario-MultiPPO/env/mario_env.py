@@ -231,6 +231,7 @@ class RetroMario11Engine:
         self.max_x_reached = 40.0
         self.stuck_steps = 0
         self.jump_count = 0
+        self.takeoff_speed = 0.0
         self.died_in_pit = False
         self.cleared_pipes: Set[int] = set()
         self.passed_goombas: Set[int] = set()
@@ -360,6 +361,7 @@ class RetroMario11Engine:
         self.max_x_reached = 40.0
         self.stuck_steps = 0
         self.jump_count = 0
+        self.takeoff_speed = 0.0
         self.died_in_pit = False
         self.cleared_pipes.clear()
         self.passed_goombas.clear()
@@ -427,11 +429,16 @@ class RetroMario11Engine:
         accel = 0.24 if (action in [3, 4]) else 0.15
         jump_force = -7.40 if (action == 4) else (-6.80 if (action == 2) else (-6.40 if (action in [5, 7]) else 0.0))
 
+        # Read before take-off below changes it.
+        was_airborne = not self.is_grounded
         if action in [1, 2, 3, 4]:
             self.vx += accel
         elif action in [6, 7]:
             self.vx -= accel
-        else:
+        elif not was_airborne:
+            # (v16) Ground friction only. In the air, releasing the d-pad keeps momentum, as on
+            # the NES. Applying 0.88/frame in the air cut a dash jump's speed by ~40% per agent
+            # step, so one stray "stop" / "jump" sample mid-air dropped Mario into 1-3 gaps.
             self.vx *= 0.88
 
         # Recorded here because is_grounded is already False by the time the reward is computed
@@ -447,7 +454,13 @@ class RetroMario11Engine:
 
         # Authentic 1985 NES Speeds: Walk=1.5px/f, Dash=2.4px/f
         max_vx = 2.40 if (action in [3, 4]) else 1.50
+        if was_airborne or took_off:
+            # (v16) Keep the take-off speed for the whole jump. Releasing dash mid-air used to clamp
+            # a 2.4 px/f dash jump down to 1.5 px/f at once, so it fell short of the gap.
+            max_vx = max(max_vx, self.takeoff_speed)
         self.vx = max(-max_vx, min(max_vx, self.vx))
+        if not was_airborne and not took_off:
+            self.takeoff_speed = abs(self.vx)
 
         # Authentic NES Jump Arc & Gravity
         self.vy += 0.30

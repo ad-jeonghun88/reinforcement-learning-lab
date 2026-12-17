@@ -65,5 +65,30 @@ class TestRewardBalance(unittest.TestCase):
         from env.mario_env import DEATH_PENALTY, PIT_DEATH_PENALTY, STUCK_PENALTY
         self.assertGreaterEqual(STUCK_PENALTY, max(DEATH_PENALTY, PIT_DEATH_PENALTY))
 
+class TestAirMomentum(unittest.TestCase):
+    """v16: releasing the d-pad or dash mid-air must not slow a dash jump down."""
+
+    def _dash_jump_then(self, air_action):
+        from env.mario_env import RetroMario11Engine
+        engine = RetroMario11Engine(stage='1-1')
+        engine.goombas = []
+        for _ in range(20):
+            engine.step(3)  # dash on the ground up to top speed
+        engine.step(4)      # dash jump
+        for _ in range(6):
+            engine.step(air_action)
+        self.assertFalse(engine.is_grounded)
+        return engine.vx
+
+    def test_no_input_in_air_keeps_speed(self):
+        self.assertAlmostEqual(self._dash_jump_then(0), 2.4, places=5)
+
+    def test_releasing_dash_in_air_keeps_speed(self):
+        self.assertAlmostEqual(self._dash_jump_then(1), 2.4, places=5)
+
+    def test_pressing_back_in_air_still_slows_down(self):
+        self.assertLess(self._dash_jump_then(6), 2.4)
+
+
 if __name__ == "__main__":
     unittest.main()
