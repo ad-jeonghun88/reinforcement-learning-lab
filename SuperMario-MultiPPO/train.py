@@ -31,7 +31,7 @@ def evaluate_mario_stages(
     deterministic: bool = False,
     frame_skip: int = 4,
     progress_cb=None,
-    episodes: int = 5,
+    episodes: int = 10,
 ) -> Dict[str, Any]:
     """Evaluates the agent on every stage and returns averaged generalization metrics.
 
@@ -154,7 +154,7 @@ def run_multi_mario_training(
     auto_record: bool = False,
     frame_skip: int = 4,
     start_update: int = 0,
-    eval_episodes: int = 5,
+    eval_episodes: int = 10,
 ) -> Dict[str, Any]:
     eval_stages = list(ALL_STAGES) if stage == "all" else [stage]
 
@@ -475,7 +475,7 @@ if __name__ == "__main__":
     parser.add_argument("--speed", type=int, default=1, choices=[1, 5, 20], help="Initial GUI speed multiplier")
     parser.add_argument("--frame-skip", type=int, default=4, help="Repeat each action for N NES frames (default: 4)")
     parser.add_argument("--record", action="store_true", help="Auto-start MP4 recording on launch")
-    parser.add_argument("--eval-episodes", type=int, default=5, help="Stochastic evaluation episodes per stage (averaged)")
+    parser.add_argument("--eval-episodes", type=int, default=10, help="Stochastic evaluation episodes per stage (averaged; 5 swung mean progress by ~10%%p)")
     parser.add_argument("--start-update", type=int, default=0, help="Resume: update index already completed (continues LR/entropy schedules)")
     parser.add_argument("--headless", action="store_true", help="Headless ultra-speed mode")
 
