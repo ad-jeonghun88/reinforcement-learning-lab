@@ -66,6 +66,19 @@ JUMP_PENALTY_NEAR_OBSTACLE = 2.0
 # v14: raised from 0.8 (v13, ~24%), which did not reduce jumps per stage in 200 updates.
 GROUND_RUN_REWARD = 2.5
 
+# 1-4 Bowser walks back and forth on the bridge only, as on the NES. He used to walk left with no
+# limit and was already over the last lava pool (x 2000-2085) by the time Mario got there, so
+# crossing it landed on Bowser and waiting ran into the stuck timeout: v17 ended 5/10 evaluation
+# episodes "stuck" there with Bowser at x~2000. The left bound leaves ~90 px of landing room
+# past the lava (Bowser hit box is +/-24 px); the right bound keeps him clear of the axe (2600).
+BOWSER_PATROL_MIN_X = 2200.0
+BOWSER_PATROL_MAX_X = 2420.0
+
+# Goomba sprite width. Goombas turn back at a pit edge instead of walking across it: they have no
+# gravity, so they used to float over pits / lava and wait on the landing spot. v17 ended 4/10
+# 1-4 evaluation episodes hitting the goomba that had crossed the first lava pool (x ~740).
+GOOMBA_WIDTH_PX = 16.0
+
 # 1985 NES Color Palette
 NES_SKY = (92, 148, 252)
 NES_BLACK = (0, 0, 0)
@@ -580,6 +593,16 @@ class RetroMario11Engine:
             if g["alive"]:
                 g["x"] += g["vx"]
                 is_boss = g.get("boss", False)
+                if is_boss:
+                    if g["x"] <= BOWSER_PATROL_MIN_X:
+                        g["x"] = BOWSER_PATROL_MIN_X
+                        g["vx"] = abs(g["vx"])
+                    elif g["x"] >= BOWSER_PATROL_MAX_X:
+                        g["x"] = BOWSER_PATROL_MAX_X
+                        g["vx"] = -abs(g["vx"])
+                elif self.is_in_pit(g["x"]) or self.is_in_pit(g["x"] + GOOMBA_WIDTH_PX - 1.0):
+                    g["x"] -= g["vx"]
+                    g["vx"] = -g["vx"]
                 hit_w = 24.0 if is_boss else 14.0
                 hit_h = 32.0 if is_boss else 16.0
 
