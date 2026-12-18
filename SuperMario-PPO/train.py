@@ -23,15 +23,21 @@ def run_mario_training(
     checkpoint_load_path: str = None,
     headless: bool = False,
     frame_skip: int = 4,
+    use_nes: bool = False,
 ):
     print("=" * 70)
     mode_tag = "파인튜닝(Fine-Tuning)" if checkpoint_load_path else "신규/전이 훈련"
-    print(f"🍄  SuperMario-PPO: [{stage}] 스테이지 {mode_tag} 시작")
+    game_tag = "실제 NES 게임" if use_nes else "자체 엔진"
+    print(f"🍄  SuperMario-PPO: [{stage}] 스테이지 {mode_tag} 시작 ({game_tag})")
     print(f"• 목표 에포크: {episodes} | 학습률(LR): {lr} | 시각 입력: (8 x 84 x 84) | FrameSkip: {frame_skip}")
     print("=" * 70, flush=True)
 
     from env.actions import ACTIONS_NAMES
-    env = MarioEnvironment(stage=stage, frame_skip=frame_skip)
+    if use_nes:
+        from env.nes_mario_env import NesMarioEnvironment
+        env = NesMarioEnvironment(stage=stage, frame_skip=frame_skip)
+    else:
+        env = MarioEnvironment(stage=stage, frame_skip=frame_skip)
     agent = MarioPPOAgent(
         in_channels=8,
         num_actions=len(ACTIONS_NAMES),
@@ -245,6 +251,7 @@ if __name__ == "__main__":
     parser.add_argument("--save", type=str, default="models/best_mario.pth", help="Checkpoint save path")
     parser.add_argument("--headless", action="store_true", help="Headless ultra-speed mode")
     parser.add_argument("--frame-skip", type=int, default=4, help="Repeat each action for N NES frames (same as SuperMario-MultiPPO)")
+    parser.add_argument("--nes", action="store_true", help="Train on the real NES game (gym-super-mario-bros) instead of the custom engine")
 
     args = parser.parse_args()
     run_mario_training(
@@ -255,4 +262,5 @@ if __name__ == "__main__":
         checkpoint_load_path=args.load,
         headless=args.headless,
         frame_skip=args.frame_skip,
+        use_nes=args.nes,
     )

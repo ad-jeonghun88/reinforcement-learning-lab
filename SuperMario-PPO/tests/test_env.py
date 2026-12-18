@@ -78,5 +78,49 @@ class TestRewardScale(unittest.TestCase):
         self.assertEqual(agent.reward_scale, 0.1)
 
 
+class TestNesMarioEnv(unittest.TestCase):
+    """#25: the real NES game behind the same interface as the custom engine."""
+
+    @classmethod
+    def setUpClass(cls):
+        try:
+            import gym_super_mario_bros  # noqa: F401
+        except ImportError:
+            raise unittest.SkipTest('gym-super-mario-bros is not installed')
+        from env.nes_mario_env import NesMarioEnvironment
+        cls.env = NesMarioEnvironment(stage='1-1', frame_skip=4)
+
+    def test_state_and_info_match_custom_engine(self):
+        state = self.env.reset()
+        self.assertEqual(state.shape, (8, 84, 84))
+        _, _, _, info = self.env.step(1)
+        for key in ('x_pos', 'flag', 'dead', 'stuck', 'score', 'time', 'progress'):
+            self.assertIn(key, info)
+
+    def test_standing_still_ends_stuck(self):
+        from env.mario_env import STUCK_PENALTY
+        self.env.reset()
+        for _ in range(100):
+            _, reward, done, info = self.env.step(0)  # NOOP
+            if done:
+                break
+        self.assertTrue(info['stuck'])
+        self.assertLess(reward, -STUCK_PENALTY + 1.0)
+
+    def test_walking_into_first_goomba_dies(self):
+        self.env.reset()
+        for _ in range(200):
+            _, _, done, info = self.env.step(1)  # walk right
+            if done:
+                break
+        self.assertTrue(info['dead'])
+        self.assertFalse(info['flag'])
+
+    def test_all_stages_rejected(self):
+        from env.nes_mario_env import NesMarioEnvironment
+        with self.assertRaises(ValueError):
+            NesMarioEnvironment(stage='all')
+
+
 if __name__ == "__main__":
     unittest.main()
