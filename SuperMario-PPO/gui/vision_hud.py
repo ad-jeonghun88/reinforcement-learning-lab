@@ -120,7 +120,9 @@ class MarioVisionHUD:
             if stacked_state is not None and i < stacked_state.shape[0]:
                 frame_gray = (stacked_state[i] * 255.0).astype(np.uint8)
                 surf_mini = pygame.surfarray.make_surface(np.repeat(frame_gray.T[:, :, None], 3, axis=2))  # surfarray is (x, y)
-                surf_mini = pygame.transform.scale(surf_mini, (f_size, f_size))
+                # Average when shrinking 84 -> 46 px; nearest sampling dropped 1 px wide objects
+                # (flagpole) in 38 of 84 column positions, so they blinked between tiles.
+                surf_mini = pygame.transform.smoothscale(surf_mini, (f_size, f_size))
                 surface.blit(surf_mini, (fx, fy))
             else:
                 pygame.draw.rect(surface, (30, 40, 55), (fx, fy, f_size, f_size))
