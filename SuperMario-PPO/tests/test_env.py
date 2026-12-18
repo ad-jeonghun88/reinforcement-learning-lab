@@ -99,8 +99,9 @@ class TestNesMarioEnv(unittest.TestCase):
 
     def test_standing_still_ends_stuck(self):
         from env.mario_env import STUCK_PENALTY
+        stuck_limit_frames = self.env.reward['stuck_limit_frames']
         self.env.reset()
-        for _ in range(100):
+        for _ in range(stuck_limit_frames // self.env.frame_skip + 10):
             _, reward, done, info = self.env.step(0)  # NOOP
             if done:
                 break
