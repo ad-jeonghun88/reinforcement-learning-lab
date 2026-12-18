@@ -10,7 +10,10 @@ import yaml
 DEFAULT_CONFIG_PATH: Final = pathlib.Path(__file__).resolve().parent / 'config.yaml'
 
 REQUIRED_KEYS: Final = {
-    'train': ('stage', 'epochs', 'frame_skip', 'nes', 'headless', 'save', 'min_rollout_steps'),
+    'train': (
+        'stage', 'epochs', 'frame_skip', 'nes', 'headless', 'save', 'min_rollout_steps',
+        'snapshot_every', 'snapshot_dir',
+    ),
     'ppo': (
         'lr', 'gamma', 'gae_lambda', 'clip_epsilon', 'epochs_per_update', 'batch_size',
         'reward_scale', 'value_coef', 'entropy_coef', 'max_grad_norm',
@@ -47,6 +50,19 @@ def load_config(path: str | pathlib.Path | None = None) -> dict[str, dict[str, A
     if missing:
         raise ValueError(f'{config_path}: missing settings {", ".join(missing)}')
     return config
+
+
+def snapshot_path(train_cfg: dict[str, Any], episode: int) -> pathlib.Path | None:
+    """Where to save the model after `episode` training games, or None if not a snapshot point.
+
+    Episode 0 (before any training) is always a snapshot point when snapshots are on.
+    """
+    every = int(train_cfg['snapshot_every'])
+    if every <= 0 or episode % every != 0:
+        return None
+    folder = train_cfg['snapshot_dir'] or (
+        pathlib.Path('models') / 'snapshots' / pathlib.Path(train_cfg['save']).stem)
+    return pathlib.Path(folder) / f'ep_{episode:05d}.pth'
 
 
 def override(section: dict[str, Any], **values: Any) -> dict[str, Any]:
