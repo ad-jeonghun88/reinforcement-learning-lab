@@ -57,6 +57,9 @@ class MarioPPOAgent:
         epochs_per_update: int = 4,
         batch_size: int = 64,
         reward_scale: float = 0.1,
+        value_coef: float = 0.5,
+        entropy_coef: float = 0.040,
+        max_grad_norm: float = 0.8,
         device: Optional[str] = None,
     ):
         self.in_channels = in_channels
@@ -70,6 +73,9 @@ class MarioPPOAgent:
         # far behind the returns, and the policy collapsed within ~200 episodes on 1-1 (every
         # episode walked into the left wall until the stuck timeout).
         self.reward_scale = reward_scale
+        self.value_coef = value_coef
+        self.entropy_coef = entropy_coef
+        self.max_grad_norm = max_grad_norm
 
         # Select Device (Priority: NVIDIA CUDA -> Apple Silicon MPS -> CPU)
         if device is not None:
@@ -159,11 +165,14 @@ class MarioPPOAgent:
                 critic_loss = F.smooth_l1_loss(new_values, b_returns)
 
                 # Total Loss (with enhanced exploration entropy bonus to prevent single action mode collapse)
-                loss = actor_loss + 0.5 * critic_loss - 0.040 * entropy.mean()
+                loss = (
+                    actor_loss + self.value_coef * critic_loss
+                    - self.entropy_coef * entropy.mean()
+                )
 
                 self.optimizer.zero_grad()
                 loss.backward()
-                torch.nn.utils.clip_grad_norm_(self.network.parameters(), max_norm=0.8)
+                torch.nn.utils.clip_grad_norm_(self.network.parameters(), max_norm=self.max_grad_norm)
                 self.optimizer.step()
 
                 total_loss += loss.item()
