@@ -91,6 +91,7 @@ python train.py --stage 1-3 --frame-skip 4
 - 보상은 게임이 알려 주는 값(x · y 위치, 생명, 상태, 깃발)으로 옮길 수 있는 것만 씁니다: 새 최고 x 진행, 속도 보상, 정체 비용, 지면 주행 보상(y 가 그대로면 지면으로 판단), 버섯 +150, 큰 마리오 피격 −50, 사망 · 정체(4초) −500, 클리어 +150 / +300
 - 구덩이 넘기 · 굼바 지나치기 · 밟기 · 토관 · 블록 보상과 장애물 근처 점프 비용은 없습니다 (게임 안 물체 위치를 알 수 없음)
 - 자체 엔진으로 학습한 모델과 화면이 달라 서로 바꿔 쓰지 않습니다
+- 점프 행동을 계속 골라도 다시 뛸 수 있도록, A 를 누른 채 착지하면 그 한 프레임만 A 를 뗍니다 (원작은 A 를 다시 눌러야 뜀). `train.nes_auto_release_jump: false` 로 끕니다. 이 설정을 바꾸면 행동의 의미가 달라지므로 처음부터 다시 학습합니다
 
 ```bash
 python train.py --nes --stage 1-1 --epochs 6000 --save models/best_mario_nes_11.pth
@@ -101,7 +102,7 @@ python play.py --nes --stage 1-1 --model models/best_mario_nes_11.pth
 
 학습 · PPO · 실제 NES 보상 값은 `config.yaml` 에 모여 있습니다. 실험할 때는 이 파일만 고치면 됩니다.
 
-- `train`: 스테이지, 판 수, Frame Skip, 실제 게임 여부(`nes`), 화면 끄기, 저장 경로, 학습 시작 단계 수
+- `train`: 스테이지, 판 수, Frame Skip, 실제 게임 여부(`nes`), 화면 끄기, 저장 경로, 학습 시작 단계 수, 스냅샷 간격 · 폴더, 착지 시 A 자동 떼기(`nes_auto_release_jump`)
 - `ppo`: 학습률, 할인율, GAE λ, 클립 범위, 반복 수, 배치 크기, 보상 배율, 가치 · 탐색 가중치, 기울기 상한
 - `nes_reward`: 실제 NES 게임 보상 값
 - 명령줄 인자(`--stage`, `--epochs`, `--lr`, `--save`, `--headless`, `--frame-skip`, `--nes`)를 주면 파일 값보다 우선합니다
