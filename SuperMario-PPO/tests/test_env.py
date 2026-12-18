@@ -122,5 +122,62 @@ class TestNesMarioEnv(unittest.TestCase):
             NesMarioEnvironment(stage='all')
 
 
+class TestConfig(unittest.TestCase):
+    """#27: settings come from config.yaml; command-line values override them."""
+
+    def test_default_config_loads(self):
+        from config import load_config
+        config = load_config()
+        self.assertEqual(config['ppo']['reward_scale'], 0.1)
+        self.assertEqual(config['train']['frame_skip'], 4)
+
+    def test_missing_key_is_reported(self):
+        import tempfile
+        from config import load_config
+        with tempfile.NamedTemporaryFile('w', suffix='.yaml', delete=False) as broken:
+            broken.write('train: {}\nppo: {}\nnes_reward: {}\n')
+        with self.assertRaises(ValueError) as caught:
+            load_config(broken.name)
+        self.assertIn('ppo.lr', str(caught.exception))
+
+    def test_override_ignores_unset_values(self):
+        from config import override
+        merged = override({'stage': '1-1', 'epochs': 300}, stage='1-3', epochs=None)
+        self.assertEqual(merged, {'stage': '1-3', 'epochs': 300})
+
+
+class TestSnapshotsAndVideos(unittest.TestCase):
+    """#29: a model every N training games, and one video per saved model."""
+
+    def test_snapshot_points(self):
+        from config import snapshot_path
+        cfg = {'snapshot_every': 500, 'snapshot_dir': '', 'save': 'models/best_mario_nes_11.pth'}
+        self.assertEqual(
+            snapshot_path(cfg, 0), pathlib.Path('models/snapshots/best_mario_nes_11/ep_00000.pth'))
+        self.assertEqual(snapshot_path(cfg, 1000).name, 'ep_01000.pth')
+        self.assertIsNone(snapshot_path(cfg, 499))
+        self.assertIsNone(snapshot_path({**cfg, 'snapshot_every': 0}, 500))
+
+    def test_record_one_video(self):
+        import shutil
+        import tempfile
+        if shutil.which('ffmpeg') is None:
+            self.skipTest('ffmpeg is not installed')
+        from env.mario_env import MarioEnvironment
+        from models.ppo_agent import MarioPPOAgent
+        from record_videos import record_snapshot, snapshot_files
+        with tempfile.TemporaryDirectory() as folder:
+            folder = pathlib.Path(folder)
+            MarioPPOAgent(in_channels=8, num_actions=8, device='cpu').save(str(folder / 'ep_00000.pth'))
+            snapshots = snapshot_files(folder)
+            self.assertEqual([games for games, _ in snapshots], [0])
+            env = MarioEnvironment(stage='1-1', frame_skip=4)
+            out_path = folder / 'ep_00000.mp4'
+            results = record_snapshot(
+                snapshots[0][1], 0, env, out_path, episodes=1, deterministic=False, seed=0, fps=15)
+            self.assertEqual(len(results), 1)
+            self.assertGreater(out_path.stat().st_size, 0)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -11,27 +11,9 @@ from typing import Any, Dict, Final
 
 import numpy as np
 
+from config import load_config
 from env.actions import NES_ACTIONS
-from env.mario_env import (
-    CLEAR_REWARD,
-    CLEAR_REWARD_SUPER,
-    DEATH_PENALTY,
-    GROUND_RUN_REWARD,
-    STUCK_PENALTY,
-    SUPER_HIT_PENALTY,
-)
 from env.wrappers import FrameStackWrapper
-
-# Same values as the custom engine step() (literals there).
-MUSHROOM_REWARD: Final = 150.0
-VELOCITY_REWARD_PER_PX: Final = 0.40
-MIN_FORWARD_PX: Final = 0.2
-NOT_MOVING_COST: Final = 0.05
-NO_PROGRESS_COST: Final = 0.02
-NEW_MAX_X_MARGIN_PX: Final = 1.0
-
-# Same as the custom engine: ~4 s at 60 frames/s without a new max x ends the episode.
-STUCK_LIMIT_FRAMES: Final = 240
 
 # Display only (progress %): x_pos where 1-1 ends. Other stages use the same scale until their
 # end positions are measured.
@@ -44,11 +26,14 @@ FRAME_STACK: Final = 8
 class NesMarioEnvironment:
     """Real NES Super Mario Bros, one stage, with frame skip and the 8-frame grayscale stack."""
 
-    def __init__(self, stage: str = '1-1', frame_skip: int = 4):
+    def __init__(
+        self, stage: str = '1-1', frame_skip: int = 4, reward: dict[str, float] | None = None,
+    ):
         """
         Args:
             stage: World-stage such as '1-1'. 'all' is not supported.
             frame_skip: NES frames to repeat each action for.
+            reward: The 'nes_reward' section of config.yaml. None reads config.yaml.
 
         Raises:
             ValueError: if stage is 'all'.
@@ -57,6 +42,7 @@ class NesMarioEnvironment:
             raise ValueError("--nes trains one stage at a time; pick 1-1 .. 1-4")
         self.stage = stage
         self.frame_skip = max(1, int(frame_skip))
+        self.reward = reward if reward is not None else load_config()['nes_reward']
         self.frame_stacker = FrameStackWrapper(num_stack=FRAME_STACK)
         self.current_rgb_frame: np.ndarray | None = None
         self.gym_env = self._make_gym_env(stage)
@@ -89,34 +75,35 @@ class NesMarioEnvironment:
 
     def _frame_reward(self, info: Dict[str, Any]) -> tuple[float, bool]:
         """Shaped reward for one NES frame. Returns (reward, is_stuck)."""
+        rw = self.reward
         x = float(info['x_pos'])
         y = float(info['y_pos'])
         dx = x - self.prev_x
         progress = 0.0
-        if x > self.max_x + NEW_MAX_X_MARGIN_PX:
+        if x > self.max_x + rw['new_max_x_margin_px']:
             progress = x - self.max_x
             self.max_x = x
             self.stuck_frames = 0
         else:
             self.stuck_frames += 1
 
-        reward = progress
-        reward += dx * VELOCITY_REWARD_PER_PX if dx > MIN_FORWARD_PX else -NOT_MOVING_COST
+        reward = progress * rw['progress_per_px']
+        reward += dx * rw['velocity_per_px'] if dx > rw['min_forward_px'] else -rw['not_moving_cost']
         if progress <= 0:
-            reward -= NO_PROGRESS_COST
+            reward -= rw['no_progress_cost']
         # No ground flag from the game: same height as the previous frame counts as grounded
         # (also true for one frame at the top of a jump).
         if progress > 0 and y == self.prev_y:
-            reward += GROUND_RUN_REWARD
+            reward += rw['ground_run']
 
         status = info.get('status', 'small')
         if self.prev_status == 'small' and status != 'small':
-            reward += MUSHROOM_REWARD
+            reward += rw['mushroom']
         elif self.prev_status != 'small' and status == 'small':
-            reward -= SUPER_HIT_PENALTY
+            reward -= rw['super_hit']
         self.prev_status = status
         self.prev_x, self.prev_y = x, y
-        return reward, self.stuck_frames >= STUCK_LIMIT_FRAMES
+        return reward, self.stuck_frames >= rw['stuck_limit_frames']
 
     def step(self, action: int) -> tuple[np.ndarray, float, bool, Dict[str, Any]]:
         total_reward = 0.0
@@ -133,13 +120,14 @@ class NesMarioEnvironment:
                 (terminated or truncated) and not info.get('flag_get', False)
                 and info.get('time', 1) > 0)
             if info.get('flag_get', False):
-                total_reward += CLEAR_REWARD if info.get('status') == 'small' else CLEAR_REWARD_SUPER
+                is_small = info.get('status') == 'small'
+                total_reward += self.reward['clear'] if is_small else self.reward['clear_super']
                 done = True
             elif is_dead:
-                total_reward -= DEATH_PENALTY
+                total_reward -= self.reward['death']
                 done = True
             elif is_stuck:
-                total_reward -= STUCK_PENALTY
+                total_reward -= self.reward['stuck']
                 done = True
             elif terminated or truncated:
                 done = True

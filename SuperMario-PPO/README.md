@@ -97,6 +97,34 @@ python train.py --nes --stage 1-1 --epochs 6000 --save models/best_mario_nes_11.
 python play.py --nes --stage 1-1 --model models/best_mario_nes_11.pth
 ```
 
+### 설정 파일 (`config.yaml`)
+
+학습 · PPO · 실제 NES 보상 값은 `config.yaml` 에 모여 있습니다. 실험할 때는 이 파일만 고치면 됩니다.
+
+- `train`: 스테이지, 판 수, Frame Skip, 실제 게임 여부(`nes`), 화면 끄기, 저장 경로, 학습 시작 단계 수
+- `ppo`: 학습률, 할인율, GAE λ, 클립 범위, 반복 수, 배치 크기, 보상 배율, 가치 · 탐색 가중치, 기울기 상한
+- `nes_reward`: 실제 NES 게임 보상 값
+- 명령줄 인자(`--stage`, `--epochs`, `--lr`, `--save`, `--headless`, `--frame-skip`, `--nes`)를 주면 파일 값보다 우선합니다
+- 다른 설정 파일: `python train.py --config my_config.yaml`
+- 자체 엔진 보상 상수는 멀티 마리오와 같은 파일(`env/mario_env.py`)에 있어 여기에 없습니다
+
+### 학습 단계별 모델 · 영상 (`record_videos.py`)
+
+학습 중 `train.snapshot_every`(기본 500)판마다 모델을 따로 저장합니다. 학습 시작 전(0판) 모델도 저장합니다.
+
+- 저장 위치: `train.snapshot_dir`, 비우면 `models/snapshots/<save 파일 이름>/ep_00000.pth`, `ep_00500.pth` …
+- 명령줄: `--snapshot-every 500 --snapshot-dir <폴더>` (0 이면 끄기)
+
+저장된 모델마다 한 판씩 플레이해 MP4 로 만듭니다 (ffmpeg 필요). 화면 위에 학습한 판 수 · 결과가 표시되고, 모든 모델이 같은 무작위 시드로 행동을 뽑아 공정하게 비교됩니다.
+
+```bash
+python train.py --nes --stage 1-1 --epochs 6000 --save models/best_mario_nes_11.pth
+python record_videos.py --snapshot-dir models/snapshots/best_mario_nes_11 --nes --concat
+# -> recordings/best_mario_nes_11/ep_00000.mp4, ep_00500.mp4, ..., all.mp4 (전부 이은 영상)
+```
+
+- `--episodes N`: 모델마다 N판 녹화, `--deterministic`: 가장 확률 높은 행동만, `--seed`: 무작위 시드
+
 ---
 
 ## 🎮 인게임 조작 키
