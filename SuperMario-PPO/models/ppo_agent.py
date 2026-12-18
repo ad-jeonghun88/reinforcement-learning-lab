@@ -56,6 +56,7 @@ class MarioPPOAgent:
         clip_epsilon: float = 0.20,
         epochs_per_update: int = 4,
         batch_size: int = 64,
+        reward_scale: float = 0.1,
         device: Optional[str] = None,
     ):
         self.in_channels = in_channels
@@ -65,6 +66,10 @@ class MarioPPOAgent:
         self.clip_epsilon = clip_epsilon
         self.epochs_per_update = epochs_per_update
         self.batch_size = batch_size
+        # Same as SuperMario-MultiPPO. Raw rewards (death -500, clear +thousands) left the critic
+        # far behind the returns, and the policy collapsed within ~200 episodes on 1-1 (every
+        # episode walked into the left wall until the stuck timeout).
+        self.reward_scale = reward_scale
 
         # Select Device (Priority: NVIDIA CUDA -> Apple Silicon MPS -> CPU)
         if device is not None:
@@ -102,7 +107,7 @@ class MarioPPOAgent:
         states = torch.tensor(np.array(self.memory.states), dtype=torch.float32, device=self.device)
         actions = torch.tensor(np.array(self.memory.actions), dtype=torch.int64, device=self.device)
         old_log_probs = torch.tensor(np.array(self.memory.log_probs), dtype=torch.float32, device=self.device)
-        rewards = self.memory.rewards
+        rewards = [r * self.reward_scale for r in self.memory.rewards]
         dones = self.memory.dones
         values = self.memory.values
 

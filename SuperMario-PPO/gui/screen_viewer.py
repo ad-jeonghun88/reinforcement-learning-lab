@@ -1,5 +1,5 @@
 """
-60 FPS Retro Screen Viewer & CRT Scanline HUD for Super Mario Bros.
+60 FPS Retro Screen Viewer & HUD for Super Mario Bros.
 """
 
 from typing import Tuple, List, Dict, Any, Optional
@@ -55,10 +55,6 @@ class MarioScreenViewer:
             surf_raw = pygame.surfarray.make_surface(np.transpose(rgb_screen, (1, 0, 2)))
             surf_scaled = pygame.transform.scale(surf_raw, (self.game_viewport_w, self.game_viewport_h))
             self.screen.blit(surf_scaled, (0, 0))
-
-            # Subtle Retro Scanlines
-            for sy in range(0, self.game_viewport_h, 4):
-                pygame.draw.line(self.screen, (0, 0, 0), (0, sy), (self.game_viewport_w, sy), 1)
 
         # 2. Render Vision & Telemetry HUD
         fps = self.clock.get_fps()

@@ -197,13 +197,17 @@ def run_multi_playback(
 
     if os.path.exists(model_path):
         agent.load(model_path)
-        print(f"✓ 챔피언 모델 로드 성공: {model_path} (결정론적 모드)", flush=True)
+        print(f"✓ 챔피언 모델 로드 성공: {model_path} (확률 선택 모드, D 키로 결정론적 전환)", flush=True)
     else:
         print(f"⚠️ 모델 파일({model_path})이 없습니다. 초기 상태로 시작합니다.", flush=True)
 
     viewer = MultiMarioViewer()
     speed_multiplier = 1
     is_paused = False
+    # Sample like training and evaluation do. Argmax showed behaviour the evaluation never does:
+    # v18 kept walking into the 1-1 / 1-3 pipes (walk-right 0.27-0.47 beat every single jump
+    # action, though jumps together had 0.26-0.31) until the stuck timeout.
+    is_deterministic = False
     best_distance = 0.0
     running = True
 
@@ -226,6 +230,10 @@ def run_multi_playback(
                         speed_multiplier = 20
                     elif event.key == pygame.K_r:
                         states = vec_env.reset()
+                    elif event.key == pygame.K_d:
+                        is_deterministic = not is_deterministic
+                        mode_str = "결정론적 1등 (Argmax)" if is_deterministic else "확률 선택 (Sampling)"
+                        print(f"🎯 AI 추론 모드 전환: {mode_str}", flush=True)
 
             if not running:
                 break
@@ -247,7 +255,7 @@ def run_multi_playback(
                 time.sleep(0.05)
                 continue
 
-            actions, _, _ = agent.select_actions(states, deterministic=True)
+            actions, _, _ = agent.select_actions(states, deterministic=is_deterministic)
             next_states, rewards, dones, infos = vec_env.step(actions)
             states = next_states
 

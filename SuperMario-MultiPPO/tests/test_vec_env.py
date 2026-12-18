@@ -120,5 +120,88 @@ class TestPitClearReward(unittest.TestCase):
         self.assertEqual(len(engine.cleared_pits), 0)
 
 
+class TestBowserPatrol(unittest.TestCase):
+    """#7: 1-4 Bowser stays on the bridge, so the last lava pool can always be crossed."""
+
+    def _engine_with_only_bowser(self):
+        from env.mario_env import RetroMario11Engine
+        engine = RetroMario11Engine(stage='1-4')
+        engine.goombas = [g for g in engine.goombas if g.get('boss', False)]
+        return engine, engine.goombas[0]
+
+    def test_bowser_never_leaves_bridge(self):
+        from env.mario_env import BOWSER_PATROL_MAX_X, BOWSER_PATROL_MIN_X
+        engine, bowser = self._engine_with_only_bowser()
+        engine.x = engine.max_x_reached = 100.0  # far away, never touches Bowser
+        for _ in range(3000):
+            engine.stuck_steps = 0  # keep the episode alive while Bowser walks
+            engine.step(0)
+            self.assertGreaterEqual(bowser['x'], BOWSER_PATROL_MIN_X)
+            self.assertLessEqual(bowser['x'], BOWSER_PATROL_MAX_X)
+
+    def test_jump_over_bowser_reaches_axe(self):
+        engine, bowser = self._engine_with_only_bowser()
+        engine.x = engine.max_x_reached = 2100.0  # just past the last lava pool
+        for _ in range(600):
+            ahead_px = bowser['x'] - engine.x
+            engine.step(4 if (not engine.is_grounded or 0 < ahead_px < 60.0) else 3)
+            if engine.is_dead or engine.has_won:
+                break
+        self.assertTrue(engine.has_won)
+
+
+class TestGoombaPitEdge(unittest.TestCase):
+    """#9: goombas turn back at pit edges instead of floating across pits."""
+
+    def test_goombas_never_over_pit(self):
+        from env.mario_env import GOOMBA_WIDTH_PX, RetroMario11Engine
+        for stage in ('1-1', '1-2', '1-3', '1-4'):
+            engine = RetroMario11Engine(stage=stage)
+            engine.x = engine.max_x_reached = 10.0
+            goombas = [g for g in engine.goombas if not g.get('boss', False)]
+            engine.goombas = goombas  # Mario never moves, so only walking is tested
+            for _ in range(3000):
+                engine.stuck_steps = 0
+                engine.invincible_timer = 10  # touching Mario at x=10 must not end the test
+                engine.step(0)
+                for g in goombas:
+                    self.assertFalse(engine.is_in_pit(g['x']), (stage, g['x']))
+                    self.assertFalse(
+                        engine.is_in_pit(g['x'] + GOOMBA_WIDTH_PX - 1.0), (stage, g['x']))
+
+
+class TestSceneryRender(unittest.TestCase):
+    """#13: background scenery must not look like obstacles in the grayscale model input."""
+
+    @staticmethod
+    def _gray(rgb):
+        return 0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2]
+
+    def test_hill_grey_differs_from_pipe(self):
+        from env.mario_env import NES_HILL_GREEN, NES_PIPE_GREEN
+        self.assertGreater(abs(self._gray(NES_HILL_GREEN) - self._gray(NES_PIPE_GREEN)), 20.0)
+
+    def test_no_full_width_cloud_bar(self):
+        from env.mario_env import NES_CLOUD_WHITE, RetroMario11Engine
+        for stage in ('1-1', '1-3'):
+            engine = RetroMario11Engine(stage=stage)
+            for x in range(40, 2600, 7):
+                engine.x = float(x)
+                screen = engine.render_rgb_screen()
+                white = np.all(screen[50:66] == NES_CLOUD_WHITE, axis=-1).any(axis=0)
+                self.assertLess(white.sum(), engine.width // 2, (stage, x))
+
+    def test_pit_columns_have_no_ground_pixels(self):
+        from env.mario_env import NES_SKY, RetroMario11Engine
+        engine = RetroMario11Engine(stage='1-1')
+        engine.goombas = []
+        engine.x = 1003.0  # camera 903: pit 980-1040 starts mid 16 px ground tile
+        screen = engine.render_rgb_screen()
+        cam_x = engine.x - 100.0
+        for world_x in range(981, 1040):
+            column = screen[212:240, int(world_x - cam_x)]
+            self.assertTrue(np.all(column == NES_SKY), world_x)
+
+
 if __name__ == "__main__":
     unittest.main()
