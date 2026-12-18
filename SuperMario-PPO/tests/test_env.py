@@ -66,5 +66,17 @@ class TestSharedWithMultiMario(unittest.TestCase):
                 )
 
 
+class TestRewardScale(unittest.TestCase):
+    """#15: the single agent scales rewards like the multi agent, or its policy collapses."""
+
+    def test_default_reward_scale_matches_multi(self):
+        import inspect
+        from models.ppo_agent import MarioPPOAgent
+        default = inspect.signature(MarioPPOAgent.__init__).parameters['reward_scale'].default
+        self.assertEqual(default, 0.1)
+        agent = MarioPPOAgent(in_channels=8, num_actions=8, device='cpu')
+        self.assertEqual(agent.reward_scale, 0.1)
+
+
 if __name__ == "__main__":
     unittest.main()
