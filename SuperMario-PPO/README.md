@@ -83,6 +83,20 @@ python main.py
 python train.py --stage 1-3 --frame-skip 4
 ```
 
+### 실제 NES 게임으로 학습 (`--nes`)
+
+자체 엔진 대신 실제 NES 슈퍼마리오(`gym-super-mario-bros`, `nes-py`)로 학습 · 재생합니다. 상태(8×84×84), 행동(8개), Frame Skip 은 자체 엔진과 같습니다.
+
+- 한 번에 한 스테이지만 (`--stage 1-1 | 1-2 | 1-3 | 1-4`, `all` 불가)
+- 보상은 게임이 알려 주는 값(x · y 위치, 생명, 상태, 깃발)으로 옮길 수 있는 것만 씁니다: 새 최고 x 진행, 속도 보상, 정체 비용, 지면 주행 보상(y 가 그대로면 지면으로 판단), 버섯 +150, 큰 마리오 피격 −50, 사망 · 정체(4초) −500, 클리어 +150 / +300
+- 구덩이 넘기 · 굼바 지나치기 · 밟기 · 토관 · 블록 보상과 장애물 근처 점프 비용은 없습니다 (게임 안 물체 위치를 알 수 없음)
+- 자체 엔진으로 학습한 모델과 화면이 달라 서로 바꿔 쓰지 않습니다
+
+```bash
+python train.py --nes --stage 1-1 --epochs 6000 --save models/best_mario_nes_11.pth
+python play.py --nes --stage 1-1 --model models/best_mario_nes_11.pth
+```
+
 ---
 
 ## 🎮 인게임 조작 키

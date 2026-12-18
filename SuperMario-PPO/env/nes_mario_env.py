@@ -1,0 +1,164 @@
+"""
+Real NES Super Mario Bros environment (gym-super-mario-bros + nes-py) with the same interface as
+env.mario_env.MarioEnvironment, so train.py / play.py can switch with --nes.
+
+Only the rewards that can be computed from what the game reports (x_pos, y_pos, life, status,
+flag_get, time) are ported from the custom engine. Pit / goomba / stomp / pipe / block bonuses
+and the near-obstacle jump discount need object positions the game does not expose.
+"""
+
+from typing import Any, Dict, Final
+
+import numpy as np
+
+from env.actions import NES_ACTIONS
+from env.mario_env import (
+    CLEAR_REWARD,
+    CLEAR_REWARD_SUPER,
+    DEATH_PENALTY,
+    GROUND_RUN_REWARD,
+    STUCK_PENALTY,
+    SUPER_HIT_PENALTY,
+)
+from env.wrappers import FrameStackWrapper
+
+# Same values as the custom engine step() (literals there).
+MUSHROOM_REWARD: Final = 150.0
+VELOCITY_REWARD_PER_PX: Final = 0.40
+MIN_FORWARD_PX: Final = 0.2
+NOT_MOVING_COST: Final = 0.05
+NO_PROGRESS_COST: Final = 0.02
+NEW_MAX_X_MARGIN_PX: Final = 1.0
+
+# Same as the custom engine: ~4 s at 60 frames/s without a new max x ends the episode.
+STUCK_LIMIT_FRAMES: Final = 240
+
+# Display only (progress %): x_pos where 1-1 ends. Other stages use the same scale until their
+# end positions are measured.
+STAGE_END_X: Final = {'1-1': 3161.0}
+DEFAULT_STAGE_END_X: Final = 3161.0
+
+FRAME_STACK: Final = 8
+
+
+class NesMarioEnvironment:
+    """Real NES Super Mario Bros, one stage, with frame skip and the 8-frame grayscale stack."""
+
+    def __init__(self, stage: str = '1-1', frame_skip: int = 4):
+        """
+        Args:
+            stage: World-stage such as '1-1'. 'all' is not supported.
+            frame_skip: NES frames to repeat each action for.
+
+        Raises:
+            ValueError: if stage is 'all'.
+        """
+        if stage == 'all':
+            raise ValueError("--nes trains one stage at a time; pick 1-1 .. 1-4")
+        self.stage = stage
+        self.frame_skip = max(1, int(frame_skip))
+        self.frame_stacker = FrameStackWrapper(num_stack=FRAME_STACK)
+        self.current_rgb_frame: np.ndarray | None = None
+        self.gym_env = self._make_gym_env(stage)
+        self.reset()
+
+    @staticmethod
+    def _make_gym_env(stage: str):
+        import gym_super_mario_bros
+        from nes_py.wrappers import JoypadSpace
+        raw_env = gym_super_mario_bros.make(
+            f'SuperMarioBros-{stage}-v0', apply_api_compatibility=True, render_mode=None)
+        return JoypadSpace(raw_env, NES_ACTIONS)
+
+    def set_stage(self, stage: str):
+        """Switch to another stage (rebuilds the emulator)."""
+        self.gym_env.close()
+        self.stage = stage
+        self.gym_env = self._make_gym_env(stage)
+
+    def reset(self) -> np.ndarray:
+        obs, info = self.gym_env.reset()
+        self.current_rgb_frame = obs
+        self.max_x = float(info.get('x_pos', 0))
+        self.prev_x = self.max_x
+        self.prev_y = float(info.get('y_pos', 0))
+        self.prev_status = info.get('status', 'small')
+        self.start_life = info.get('life', 2)
+        self.stuck_frames = 0
+        return self.frame_stacker.reset(obs)
+
+    def _frame_reward(self, info: Dict[str, Any]) -> tuple[float, bool]:
+        """Shaped reward for one NES frame. Returns (reward, is_stuck)."""
+        x = float(info['x_pos'])
+        y = float(info['y_pos'])
+        dx = x - self.prev_x
+        progress = 0.0
+        if x > self.max_x + NEW_MAX_X_MARGIN_PX:
+            progress = x - self.max_x
+            self.max_x = x
+            self.stuck_frames = 0
+        else:
+            self.stuck_frames += 1
+
+        reward = progress
+        reward += dx * VELOCITY_REWARD_PER_PX if dx > MIN_FORWARD_PX else -NOT_MOVING_COST
+        if progress <= 0:
+            reward -= NO_PROGRESS_COST
+        # No ground flag from the game: same height as the previous frame counts as grounded
+        # (also true for one frame at the top of a jump).
+        if progress > 0 and y == self.prev_y:
+            reward += GROUND_RUN_REWARD
+
+        status = info.get('status', 'small')
+        if self.prev_status == 'small' and status != 'small':
+            reward += MUSHROOM_REWARD
+        elif self.prev_status != 'small' and status == 'small':
+            reward -= SUPER_HIT_PENALTY
+        self.prev_status = status
+        self.prev_x, self.prev_y = x, y
+        return reward, self.stuck_frames >= STUCK_LIMIT_FRAMES
+
+    def step(self, action: int) -> tuple[np.ndarray, float, bool, Dict[str, Any]]:
+        total_reward = 0.0
+        done = False
+        is_stuck = False
+        is_dead = False
+        info: Dict[str, Any] = {}
+        for _ in range(self.frame_skip):
+            obs, _, terminated, truncated, info = self.gym_env.step(action)
+            self.current_rgb_frame = obs
+            reward, is_stuck = self._frame_reward(info)
+            total_reward += reward
+            is_dead = info.get('life', self.start_life) < self.start_life or (
+                (terminated or truncated) and not info.get('flag_get', False)
+                and info.get('time', 1) > 0)
+            if info.get('flag_get', False):
+                total_reward += CLEAR_REWARD if info.get('status') == 'small' else CLEAR_REWARD_SUPER
+                done = True
+            elif is_dead:
+                total_reward -= DEATH_PENALTY
+                done = True
+            elif is_stuck:
+                total_reward -= STUCK_PENALTY
+                done = True
+            elif terminated or truncated:
+                done = True
+            if done:
+                break
+
+        stacked_state = self.frame_stacker.step(self.current_rgb_frame)
+        end_x = STAGE_END_X.get(self.stage, DEFAULT_STAGE_END_X)
+        out_info = {
+            'x_pos': float(info.get('x_pos', 0)),
+            'flag': bool(info.get('flag_get', False)),
+            'dead': is_dead,
+            'stuck': is_stuck,
+            'is_super': info.get('status', 'small') != 'small',
+            'stage': self.stage,
+            'score': int(info.get('score', 0)),
+            'coins': int(info.get('coins', 0)),
+            'time': int(info.get('time', 0)),
+            'progress': min(100.0, float(info.get('x_pos', 0)) / end_x * 100.0),
+            'rgb_screen': self.current_rgb_frame,
+        }
+        return stacked_state, total_reward, done, out_info
