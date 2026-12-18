@@ -150,5 +150,25 @@ class TestBowserPatrol(unittest.TestCase):
         self.assertTrue(engine.has_won)
 
 
+class TestGoombaPitEdge(unittest.TestCase):
+    """#9: goombas turn back at pit edges instead of floating across pits."""
+
+    def test_goombas_never_over_pit(self):
+        from env.mario_env import GOOMBA_WIDTH_PX, RetroMario11Engine
+        for stage in ('1-1', '1-2', '1-3', '1-4'):
+            engine = RetroMario11Engine(stage=stage)
+            engine.x = engine.max_x_reached = 10.0
+            goombas = [g for g in engine.goombas if not g.get('boss', False)]
+            engine.goombas = goombas  # Mario never moves, so only walking is tested
+            for _ in range(3000):
+                engine.stuck_steps = 0
+                engine.invincible_timer = 10  # touching Mario at x=10 must not end the test
+                engine.step(0)
+                for g in goombas:
+                    self.assertFalse(engine.is_in_pit(g['x']), (stage, g['x']))
+                    self.assertFalse(
+                        engine.is_in_pit(g['x'] + GOOMBA_WIDTH_PX - 1.0), (stage, g['x']))
+
+
 if __name__ == "__main__":
     unittest.main()
