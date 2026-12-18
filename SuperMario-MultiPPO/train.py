@@ -8,12 +8,15 @@ cosine LR & entropy annealing, built-in MP4 recording, and Korean IME hotkeys.
 
 import argparse
 import collections
+import copy
 import os
+import threading
 import time
 from typing import Any, Dict, List, Optional
 
 import numpy as np
 import pygame
+import torch
 
 from env.mario_env import MarioEnvironment
 from env.vec_mario_env import ALL_STAGES, VectorizedMarioEnv
@@ -25,55 +28,90 @@ def evaluate_mario_stages(
     agent: MultiMarioPPOAgent,
     stages: List[str],
     max_steps: int = 600,
-    deterministic: bool = True,
+    deterministic: bool = False,
     frame_skip: int = 4,
+    progress_cb=None,
+    episodes: int = 10,
 ) -> Dict[str, Any]:
-    """Runs evaluation across all target stages and returns composite generalization metrics."""
+    """Evaluates the agent on every stage and returns averaged generalization metrics.
+
+    Each stage is played `episodes` times and the results are averaged. A single greedy
+    episode is not reproducible (near-tied action logits flip on tiny numeric differences),
+    so one-shot scores made best-model selection mostly luck.
+
+    progress_cb(stage, stage_idx, step, max_steps) is called periodically (GUI responsiveness).
+    """
+    episodes = max(1, int(episodes))
     results = []
-    cleared = 0
-    total_prog = 0.0
-    total_rew = 0.0
 
-    for st in stages:
-        env = MarioEnvironment(stage=st, frame_skip=frame_skip)
-        state = env.reset()
-        ep_reward = 0.0
-        info = {"x_pos": 40.0, "progress": 0.0, "flag": False}
-        steps = 0
+    for st_idx, st in enumerate(stages):
+        clears = 0
+        progs: List[float] = []
+        xs: List[float] = []
+        steps_list: List[int] = []
+        rewards: List[float] = []
+        jumps: List[int] = []
+        end_reasons: collections.Counter = collections.Counter()
 
-        for step in range(max_steps):
-            actions, _, _ = agent.select_actions(state[None, ...], deterministic=deterministic)
-            state, r, done, info = env.step(int(actions[0]))
-            ep_reward += r
-            steps = step + 1
-            if done:
-                break
+        for _ in range(episodes):
+            env = MarioEnvironment(stage=st, frame_skip=frame_skip)
+            state = env.reset()
+            ep_reward = 0.0
+            info: Dict[str, Any] = {"x_pos": 40.0, "progress": 0.0, "flag": False}
+            steps = 0
 
-        is_clear = bool(info.get("flag", False))
-        prog = float(info.get("progress", 0.0))
-        if is_clear:
-            cleared += 1
-        total_prog += prog
-        total_rew += ep_reward
+            for step in range(max_steps):
+                actions, _, _ = agent.select_actions(state[None, ...], deterministic=deterministic)
+                state, r, done, info = env.step(int(actions[0]))
+                ep_reward += r
+                steps = step + 1
+                if progress_cb is not None and step % 10 == 0:
+                    progress_cb(st, st_idx, step, max_steps)
+                if done:
+                    break
+
+            is_clear = bool(info.get("flag", False))
+            clears += int(is_clear)
+            if is_clear:
+                end_reasons["clear"] += 1
+            elif info.get("dead", False):
+                end_reasons["pit" if info.get("pit_death", False) else "dead"] += 1
+            elif info.get("stuck", False):
+                end_reasons["stuck"] += 1
+            else:
+                end_reasons["limit"] += 1
+            progs.append(float(info.get("progress", 0.0)))
+            xs.append(float(info.get("x_pos", 0.0)))
+            steps_list.append(steps)
+            rewards.append(ep_reward)
+            jumps.append(int(info.get("jumps", 0)))
+
+        clear_rate = clears / episodes
         results.append(
             {
                 "stage": st,
-                "cleared": is_clear,
-                "x_pos": float(info.get("x_pos", 0.0)),
-                "progress": prog,
-                "steps": steps,
-                "reward": ep_reward,
+                "cleared": clear_rate >= 0.5,
+                "clear_rate": clear_rate,
+                "x_pos": float(np.mean(xs)),
+                "progress": float(np.mean(progs)),
+                "max_progress": float(np.max(progs)),
+                "steps": int(round(float(np.mean(steps_list)))),
+                "reward": float(np.mean(rewards)),
+                "jumps": float(np.mean(jumps)),
+                "ends": dict(end_reasons),
             }
         )
 
     n = max(1, len(stages))
-    mean_prog = total_prog / n
-    mean_rew = total_rew / n
+    cleared = round(sum(r["clear_rate"] for r in results), 2)  # expected number of stages cleared
+    mean_prog = sum(r["progress"] for r in results) / n
+    mean_rew = sum(r["reward"] for r in results) / n
     score_tuple = (cleared, round(mean_prog, 2), round(mean_rew, 1))
     return {
         "results": results,
         "cleared": cleared,
         "total": len(stages),
+        "episodes": episodes,
         "mean_progress": mean_prog,
         "mean_reward": mean_rew,
         "score_tuple": score_tuple,
@@ -84,14 +122,17 @@ def print_eval_table(update: int, eval_data: Dict[str, Any], label: str = "EVAL"
     print("-" * 78, flush=True)
     print(
         f"📊 [{label} | Upd {update:4d}] Stages Cleared: {eval_data['cleared']}/{eval_data['total']} "
-        f"| Mean Progress: {eval_data['mean_progress']:5.1f}% | Mean Reward: {eval_data['mean_reward']:+7.1f}",
+        f"| Mean Progress: {eval_data['mean_progress']:5.1f}% | Mean Reward: {eval_data['mean_reward']:+7.1f} "
+        f"| {eval_data.get('episodes', 1)} eps/stage",
         flush=True,
     )
     for r in eval_data["results"]:
         icon = "🚩" if r["cleared"] else "❌"
+        ends = " ".join(f"{k}:{v}" for k, v in sorted(r.get("ends", {}).items()))
         print(
-            f"   {icon} World {r['stage']:4s} | prog={r['progress']:5.1f}% | x={r['x_pos']:6.1f}px "
-            f"| steps={r['steps']:4d} | reward={r['reward']:+7.1f}",
+            f"   {icon} World {r['stage']:4s} | clear={r.get('clear_rate', float(r['cleared'])):4.0%} "
+            f"| prog={r['progress']:5.1f}% (max {r.get('max_progress', r['progress']):5.1f}%) "
+            f"| steps={r['steps']:4d} | jumps={r.get('jumps', 0.0):4.1f} | reward={r['reward']:+7.1f} | {ends}",
             flush=True,
         )
     print("-" * 78, flush=True)
@@ -112,6 +153,8 @@ def run_multi_mario_training(
     speed_mult_init: int = 1,
     auto_record: bool = False,
     frame_skip: int = 4,
+    start_update: int = 0,
+    eval_episodes: int = 10,
 ) -> Dict[str, Any]:
     eval_stages = list(ALL_STAGES) if stage == "all" else [stage]
 
@@ -144,13 +187,31 @@ def run_multi_mario_training(
             pg["lr"] = lr
         print(f"✓ 지정된 체크포인트 로드 완료: {checkpoint_load_path} (LR={lr})", flush=True)
 
-    if snapshot_every > 0:
+    if start_update > 0:
+        # Resume: continue the cosine LR / entropy schedules from where the previous run stopped.
+        agent.update_lr_cosine(start_update, total_updates, lr_min=3e-5)
+        agent.update_entropy_linear(start_update, total_updates, ent_end=0.012)
+        print(
+            f"↻ 이어서 학습: Upd {start_update + 1}부터 {total_updates}까지 "
+            f"(LR={agent.optimizer.param_groups[0]['lr']:.2e}, Ent={agent.c_ent:.3f})",
+            flush=True,
+        )
+
+    if snapshot_every > 0 and start_update == 0:
         init_snap = os.path.join(snapshot_dir, "upd_0000.pth")
         agent.save(init_snap)
         print(f"📸 초기 스냅샷 저장: {init_snap}", flush=True)
 
-    best_eval = evaluate_mario_stages(agent, eval_stages, frame_skip=frame_skip)
-    print_eval_table(0, best_eval, label="BASELINE")
+    if start_update > 0 and os.path.exists(model_save_path):
+        # Resume: the bar to beat is the best model saved so far, not the resumed checkpoint.
+        ref_agent = MultiMarioPPOAgent(in_channels=8, num_actions=8, num_envs=1)
+        ref_agent.load(model_save_path)
+        best_eval = evaluate_mario_stages(ref_agent, eval_stages, frame_skip=frame_skip, episodes=eval_episodes)
+        del ref_agent
+        print_eval_table(start_update, best_eval, label=f"BEST SO FAR: {os.path.basename(model_save_path)}")
+    else:
+        best_eval = evaluate_mario_stages(agent, eval_stages, frame_skip=frame_skip, episodes=eval_episodes)
+        print_eval_table(0, best_eval, label="BASELINE")
     best_score_tuple = best_eval["score_tuple"]
 
     viewer = None
@@ -164,11 +225,88 @@ def run_multi_mario_training(
     speed_multiplier = speed_mult_init
     is_paused = False
     step_count = 0
+    stop_requested = False
+    busy_progress = {"text": ""}
+    demo_net = None
+
+    def run_with_live_demo(work, title: str):
+        """Runs `work` (PPO update / evaluation) in a worker thread while the main thread keeps
+        the 8 screens playing with a CPU copy of the pre-update policy.
+        Demo transitions are display-only: they are NOT pushed to the rollout buffer,
+        so PPO stays strictly on-policy. The next rollout simply continues from the demo state."""
+        nonlocal states, stop_requested, is_paused, speed_multiplier, demo_net
+        if viewer is None:
+            return work()
+
+        if demo_net is None:
+            demo_net = copy.deepcopy(agent.network).to("cpu").eval()
+        demo_net.load_state_dict({k: v.detach().to("cpu") for k, v in agent.network.state_dict().items()})
+
+        result: Dict[str, Any] = {}
+
+        def target():
+            try:
+                result["value"] = work()
+            except BaseException as exc:  # re-raised in main thread
+                result["error"] = exc
+
+        busy_progress["text"] = ""
+        worker = threading.Thread(target=target, daemon=True)
+        worker.start()
+        actions = [0] * num_envs
+        infos = vec_env.last_infos
+        while worker.is_alive():
+            for event in pygame.event.get():
+                if event.type == pygame.QUIT:
+                    stop_requested = True
+                elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+                    viewer.handle_mouse_click(event.pos)
+                elif event.type == pygame.KEYDOWN:
+                    if match_key(event, pygame.K_SPACE, pygame.KSCAN_SPACE):
+                        is_paused = not is_paused
+                    elif match_key(event, pygame.K_1, pygame.KSCAN_1):
+                        speed_multiplier = 1
+                    elif match_key(event, pygame.K_2, pygame.KSCAN_2):
+                        speed_multiplier = 5
+                    elif match_key(event, pygame.K_3, pygame.KSCAN_3):
+                        speed_multiplier = 20
+                    elif match_key(event, pygame.K_c, pygame.KSCAN_C):
+                        viewer.toggle_recording()
+
+            if not is_paused:
+                with torch.no_grad():
+                    act_t, _, _ = demo_net.get_action(torch.FloatTensor(states), deterministic=False)
+                actions = act_t.cpu().numpy().reshape(-1).tolist()
+                states, _, _, infos = vec_env.step(actions)
+
+            tag = "  (완료 후 종료)" if stop_requested else ""
+            # Always draw every demo step: clock.tick(60) throttles the demo so the
+            # worker thread gets most of the CPU/GIL for the actual PPO update.
+            viewer.draw_frame(
+                rgb_frames=vec_env.get_rgb_frames(),
+                actions=actions,
+                infos=infos,
+                ep_rewards=vec_env.ep_rewards,
+                global_episodes=vec_env.episodes_completed,
+                best_distance=best_distance_all_time,
+                mean_reward=float(np.mean(recent_completed_rewards)) if len(recent_completed_rewards) > 0 else 0.0,
+                last_loss=agent.last_loss,
+                device_name=agent.device.type,
+                speed_mult=speed_multiplier,
+                is_paused=is_paused,
+                update_text=f"{title} {busy_progress['text']} [데모]{tag}",
+                stage_clear_text=f"{best_eval['cleared']}/{best_eval['total']} ({best_eval['mean_progress']:.0f}%)",
+            )
+
+        worker.join()
+        if "error" in result:
+            raise result["error"]
+        return result["value"]
 
     states = vec_env.reset()
 
     try:
-        for update in range(1, total_updates + 1):
+        for update in range(start_update + 1, total_updates + 1):
             agent.buffer.clear()
             stage_clear_str = f"{best_eval['cleared']}/{best_eval['total']} ({best_eval['mean_progress']:.0f}%)"
             upd_str = f"Upd {update}/{total_updates}"
@@ -252,7 +390,14 @@ def run_multi_mario_training(
                         )
 
             # End of Rollout: PPO Update + Cosine LR & Entropy Decay
-            loss = agent.train(states)
+            def _train_progress(d, t):
+                busy_progress["text"] = f"{d}/{t}"
+
+            rollout_last_states = states  # bootstrap from the true end of the rollout
+            loss = run_with_live_demo(
+                lambda: agent.train(rollout_last_states, progress_cb=_train_progress),
+                f"Upd {update} 🧠학습",
+            )
             agent.update_lr_cosine(update, total_updates, lr_min=3e-5)
             agent.update_entropy_linear(update, total_updates, ent_end=0.012)
 
@@ -272,7 +417,17 @@ def run_multi_mario_training(
                 )
 
             if (eval_every > 0 and update % eval_every == 0) or update == total_updates:
-                cur_eval = evaluate_mario_stages(agent, eval_stages, frame_skip=frame_skip)
+                n_st = len(eval_stages)
+
+                def _eval_progress(st, i, k, m):
+                    busy_progress["text"] = f"{st} ({i + 1}/{n_st})"
+
+                cur_eval = run_with_live_demo(
+                    lambda: evaluate_mario_stages(
+                        agent, eval_stages, frame_skip=frame_skip, progress_cb=_eval_progress, episodes=eval_episodes
+                    ),
+                    f"Upd {update} 📊평가",
+                )
                 print_eval_table(update, cur_eval, label="EVAL")
                 if cur_eval["score_tuple"] > best_score_tuple:
                     best_score_tuple = cur_eval["score_tuple"]
@@ -284,6 +439,12 @@ def run_multi_mario_training(
                         f"| 평균진행도: {cur_eval['mean_progress']:.1f}% -> 저장: {model_save_path}",
                         flush=True,
                     )
+
+            if stop_requested:
+                print("\n사용자가 훈련을 중단했습니다.")
+                agent.save("models/checkpoint_multi_latest.pth")
+                print("💾 [안전 백업 완료] models/checkpoint_multi_latest.pth")
+                return best_eval
 
     finally:
         if viewer:
@@ -314,6 +475,8 @@ if __name__ == "__main__":
     parser.add_argument("--speed", type=int, default=1, choices=[1, 5, 20], help="Initial GUI speed multiplier")
     parser.add_argument("--frame-skip", type=int, default=4, help="Repeat each action for N NES frames (default: 4)")
     parser.add_argument("--record", action="store_true", help="Auto-start MP4 recording on launch")
+    parser.add_argument("--eval-episodes", type=int, default=10, help="Stochastic evaluation episodes per stage (averaged; 5 swung mean progress by ~10%%p)")
+    parser.add_argument("--start-update", type=int, default=0, help="Resume: update index already completed (continues LR/entropy schedules)")
     parser.add_argument("--headless", action="store_true", help="Headless ultra-speed mode")
 
     args = parser.parse_args()
@@ -332,4 +495,6 @@ if __name__ == "__main__":
         speed_mult_init=args.speed,
         auto_record=args.record,
         frame_skip=args.frame_skip,
+        start_update=args.start_update,
+        eval_episodes=args.eval_episodes,
     )

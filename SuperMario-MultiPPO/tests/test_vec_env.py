@@ -58,5 +58,67 @@ class TestVectorizedMarioPPO(unittest.TestCase):
         self.assertEqual(frames[0].shape, (240, 256, 3))
 
 
+
+class TestRewardBalance(unittest.TestCase):
+    def test_stuck_penalty_not_weaker_than_any_death(self):
+        # Otherwise waiting for the stuck timeout beats risking a jump (stalling exploit).
+        from env.mario_env import DEATH_PENALTY, PIT_DEATH_PENALTY, STUCK_PENALTY
+        self.assertGreaterEqual(STUCK_PENALTY, max(DEATH_PENALTY, PIT_DEATH_PENALTY))
+
+class TestAirMomentum(unittest.TestCase):
+    """v16: releasing the d-pad or dash mid-air must not slow a dash jump down."""
+
+    def _dash_jump_then(self, air_action):
+        from env.mario_env import RetroMario11Engine
+        engine = RetroMario11Engine(stage='1-1')
+        engine.goombas = []
+        for _ in range(20):
+            engine.step(3)  # dash on the ground up to top speed
+        engine.step(4)      # dash jump
+        for _ in range(6):
+            engine.step(air_action)
+        self.assertFalse(engine.is_grounded)
+        return engine.vx
+
+    def test_no_input_in_air_keeps_speed(self):
+        self.assertAlmostEqual(self._dash_jump_then(0), 2.4, places=5)
+
+    def test_releasing_dash_in_air_keeps_speed(self):
+        self.assertAlmostEqual(self._dash_jump_then(1), 2.4, places=5)
+
+    def test_pressing_back_in_air_still_slows_down(self):
+        self.assertLess(self._dash_jump_then(6), 2.4)
+
+
+class TestPitClearReward(unittest.TestCase):
+    """v17: landing past a gap pays PIT_CLEAR_REWARD once; falling in pays nothing."""
+
+    def _engine_before_first_13_gap(self):
+        from env.mario_env import RetroMario11Engine
+        engine = RetroMario11Engine(stage='1-3')
+        engine.goombas = []
+        engine.x = engine.max_x_reached = 300.0  # past the first pipe, 80 px before gap 1
+        return engine
+
+    def test_landing_past_gap_pays_once(self):
+        engine = self._engine_before_first_13_gap()
+        while engine.x < 320.0:
+            engine.step(3)          # dash
+        engine.step(4)              # dash jump over gap 1 (380-455 px)
+        for _ in range(120):
+            engine.step(3)
+        self.assertIn(0, engine.cleared_pits)
+        self.assertEqual(len(engine.cleared_pits), 1)
+
+    def test_falling_in_gap_pays_nothing(self):
+        engine = self._engine_before_first_13_gap()
+        for _ in range(200):
+            _, done, _ = engine.step(1)  # walk straight into gap 1
+            if done:
+                break
+        self.assertTrue(engine.is_dead)
+        self.assertEqual(len(engine.cleared_pits), 0)
+
+
 if __name__ == "__main__":
     unittest.main()

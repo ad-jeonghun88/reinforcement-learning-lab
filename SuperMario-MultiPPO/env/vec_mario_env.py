@@ -13,6 +13,17 @@ from env.mario_env import MarioEnvironment
 ALL_STAGES = ["1-1", "1-2", "1-3", "1-4"]
 
 
+def end_cause(info: Dict[str, Any]) -> str:
+    """Classifies a terminal step: 'clear', 'pit', 'enemy' (any other death) or 'stuck'."""
+    if info.get("flag"):
+        return "clear"
+    if info.get("pit_death"):
+        return "pit"
+    if info.get("dead"):
+        return "enemy"
+    return "stuck"
+
+
 class VectorizedMarioEnv:
     def __init__(self, num_envs: int = 8, stage: str = "1-1", stages: List[str] = None, frame_skip: int = 4):
         self.num_envs = num_envs
@@ -32,6 +43,10 @@ class VectorizedMarioEnv:
         self.last_infos = [{} for _ in range(num_envs)]
         self.ep_rewards = np.zeros(num_envs, dtype=np.float32)
         self.episodes_completed = 0
+        # How each env's last episode ended and how many steps ago, so the viewer can flash the
+        # cell even when it only draws every Nth step (speed x5 / x20) and misses the death step.
+        self.last_end_causes: list[str | None] = [None] * num_envs
+        self.steps_since_end = [0] * num_envs
 
     def set_stage(self, stage: str):
         self.stage = stage
@@ -70,6 +85,13 @@ class VectorizedMarioEnv:
             dones[i] = done
             self.ep_rewards[i] += reward
             self.last_infos[i] = info
+
+            self.steps_since_end[i] += 1
+            if done:
+                self.last_end_causes[i] = end_cause(info)
+                self.steps_since_end[i] = 0
+            info["last_end"] = self.last_end_causes[i]
+            info["steps_since_end"] = self.steps_since_end[i]
 
             if done:
                 # Individual environment auto-reset

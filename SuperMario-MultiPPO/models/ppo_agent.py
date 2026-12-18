@@ -130,7 +130,9 @@ class MultiMarioPPOAgent:
 
         return actions, log_probs, values
 
-    def train(self, next_states: np.ndarray) -> float:
+    def train(self, next_states: np.ndarray, progress_cb=None) -> float:
+        """PPO update. progress_cb(done_minibatches, total_minibatches) is called after each
+        minibatch so a GUI can keep pumping window events during the update."""
         if len(self.buffer.states) == 0:
             return 0.0
 
@@ -170,6 +172,7 @@ class MultiMarioPPOAgent:
         dataset_size = len(b_states)
         total_loss = 0.0
         num_updates = 0
+        total_minibatches = self.epochs_per_update * ((dataset_size + self.batch_size - 1) // self.batch_size)
 
         for _ in range(self.epochs_per_update):
             indices = np.arange(dataset_size)
@@ -205,6 +208,8 @@ class MultiMarioPPOAgent:
 
                 total_loss += loss.item()
                 num_updates += 1
+                if progress_cb is not None:
+                    progress_cb(num_updates, total_minibatches)
 
         self.last_loss = total_loss / max(1, num_updates)
         self.buffer.clear()

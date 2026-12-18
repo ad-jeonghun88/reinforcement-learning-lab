@@ -64,6 +64,13 @@ class MultiMarioViewer:
     C_GOLD = (255, 205, 50)
     C_GREEN = (40, 240, 110)
     C_RED = (255, 60, 80)
+    C_BLUE = (60, 140, 255)
+
+    # Cell border flash after a death: blue = enemy collision, red = pit fall.
+    # 15 agent steps = 60 NES frames (~1 s of game time) at frame skip 4.
+    END_FLASH_STEPS = 15
+    END_FLASH_COLORS = {"enemy": C_BLUE, "pit": C_RED}
+    END_FLASH_LABELS = {"enemy": "적 충돌", "pit": "낙사"}
     C_WHITE = (240, 245, 255)
     C_DIM = (130, 150, 180)
 
@@ -232,15 +239,32 @@ class MultiMarioViewer:
             surf = pygame.surfarray.make_surface(np.transpose(frame, (1, 0, 2)))
             scaled_surf = pygame.transform.scale(surf, (self.CELL_W, self.CELL_H - 30))
 
-            border_color = self.C_GOLD if is_flag else (self.C_GREEN if progress > 50.0 else self.C_BORDER)
-            pygame.draw.rect(self.screen, border_color, (cx - 2, cy - 2, self.CELL_W + 4, self.CELL_H + 4), 2)
+            end_cause = info.get("last_end")
+            is_flashing = (
+                end_cause in self.END_FLASH_COLORS
+                and info.get("steps_since_end", self.END_FLASH_STEPS) < self.END_FLASH_STEPS
+            )
+            if is_flashing:
+                border_color, border_w = self.END_FLASH_COLORS[end_cause], 4
+            else:
+                border_color = self.C_GOLD if is_flag else (self.C_GREEN if progress > 50.0 else self.C_BORDER)
+                border_w = 2
+            pygame.draw.rect(
+                self.screen, border_color,
+                (cx - border_w, cy - border_w, self.CELL_W + 2 * border_w, self.CELL_H + 2 * border_w),
+                border_w,
+            )
             self.screen.blit(scaled_surf, (cx, cy))
 
             # Cell Header Badge (Mario ID + Stage + Progress)
             badge_rect = pygame.Rect(cx, cy, self.CELL_W, 17)
             pygame.draw.rect(self.screen, (10, 14, 24), badge_rect)
             m_tag = f"#{idx + 1} [{st_tag}] | X:{x_pos:4.0f} ({progress:3.0f}%)"
-            m_surf = self.font_micro.render(m_tag, True, self.C_GOLD if is_flag else self.C_WHITE)
+            tag_color = self.C_GOLD if is_flag else self.C_WHITE
+            if is_flashing:
+                m_tag = f"#{idx + 1} [{st_tag}] | {self.END_FLASH_LABELS[end_cause]}"
+                tag_color = border_color
+            m_surf = self.font_micro.render(m_tag, True, tag_color)
             self.screen.blit(m_surf, (cx + 4, cy + 2))
 
             # Cell Footer Bar (Action + Reward)
