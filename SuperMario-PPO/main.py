@@ -51,7 +51,7 @@ def interactive_menu():
 
 def main():
     parser = argparse.ArgumentParser(description="SuperMario-PPO Launcher")
-    parser.add_argument("--stage", type=str, default="1-1", choices=["1-1", "1-2", "1-4", "all"], help="World stage")
+    parser.add_argument("--stage", type=str, default="1-1", choices=["1-1", "1-2", "1-3", "1-4", "all"], help="World stage")
     parser.add_argument("--train", action="store_true", help="Launch real-time GUI training")
     parser.add_argument("--fast", action="store_true", help="Launch fast headless training")
     parser.add_argument("--play", action="store_true", help="Launch 60 FPS autonomous playback")

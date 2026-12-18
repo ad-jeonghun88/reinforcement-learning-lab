@@ -170,5 +170,38 @@ class TestGoombaPitEdge(unittest.TestCase):
                         engine.is_in_pit(g['x'] + GOOMBA_WIDTH_PX - 1.0), (stage, g['x']))
 
 
+class TestSceneryRender(unittest.TestCase):
+    """#13: background scenery must not look like obstacles in the grayscale model input."""
+
+    @staticmethod
+    def _gray(rgb):
+        return 0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2]
+
+    def test_hill_grey_differs_from_pipe(self):
+        from env.mario_env import NES_HILL_GREEN, NES_PIPE_GREEN
+        self.assertGreater(abs(self._gray(NES_HILL_GREEN) - self._gray(NES_PIPE_GREEN)), 20.0)
+
+    def test_no_full_width_cloud_bar(self):
+        from env.mario_env import NES_CLOUD_WHITE, RetroMario11Engine
+        for stage in ('1-1', '1-3'):
+            engine = RetroMario11Engine(stage=stage)
+            for x in range(40, 2600, 7):
+                engine.x = float(x)
+                screen = engine.render_rgb_screen()
+                white = np.all(screen[50:66] == NES_CLOUD_WHITE, axis=-1).any(axis=0)
+                self.assertLess(white.sum(), engine.width // 2, (stage, x))
+
+    def test_pit_columns_have_no_ground_pixels(self):
+        from env.mario_env import NES_SKY, RetroMario11Engine
+        engine = RetroMario11Engine(stage='1-1')
+        engine.goombas = []
+        engine.x = 1003.0  # camera 903: pit 980-1040 starts mid 16 px ground tile
+        screen = engine.render_rgb_screen()
+        cam_x = engine.x - 100.0
+        for world_x in range(981, 1040):
+            column = screen[212:240, int(world_x - cam_x)]
+            self.assertTrue(np.all(column == NES_SKY), world_x)
+
+
 if __name__ == "__main__":
     unittest.main()

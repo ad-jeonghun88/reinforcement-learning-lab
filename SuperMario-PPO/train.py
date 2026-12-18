@@ -1,6 +1,7 @@
 """
 PPO Training Pipeline for Super Mario Bros (Nature CNN + 8-Frame Stack)
-Supports Multi-Stage Transfer Learning & Fine-Tuning (World 1-1, 1-2 Underground, 1-4 Bowser Castle, 'all').
+Supports Multi-Stage Transfer Learning & Fine-Tuning (World 1-1, 1-2 Underground, 1-3 Sky Bridges, 1-4 Bowser Castle, 'all').
+The game engine and rewards are shared with SuperMario-MultiPPO (env/mario_env.py is kept identical).
 """
 
 import os
@@ -21,15 +22,16 @@ def run_mario_training(
     model_save_path: str = "models/best_mario.pth",
     checkpoint_load_path: str = None,
     headless: bool = False,
+    frame_skip: int = 4,
 ):
     print("=" * 70)
     mode_tag = "파인튜닝(Fine-Tuning)" if checkpoint_load_path else "신규/전이 훈련"
     print(f"🍄  SuperMario-PPO: [{stage}] 스테이지 {mode_tag} 시작")
-    print(f"• 목표 에포크: {episodes} | 학습률(LR): {lr} | 시각 입력: (8 x 84 x 84)")
+    print(f"• 목표 에포크: {episodes} | 학습률(LR): {lr} | 시각 입력: (8 x 84 x 84) | FrameSkip: {frame_skip}")
     print("=" * 70, flush=True)
 
     from env.actions import ACTIONS_NAMES
-    env = MarioEnvironment(stage=stage)
+    env = MarioEnvironment(stage=stage, frame_skip=frame_skip)
     agent = MarioPPOAgent(
         in_channels=8,
         num_actions=len(ACTIONS_NAMES),
@@ -43,11 +45,14 @@ def run_mario_training(
 
     # Checkpoint Loading (only when explicitly requested via --load)
     if checkpoint_load_path and os.path.exists(checkpoint_load_path):
-        agent.load(checkpoint_load_path)
+        if not agent.load(checkpoint_load_path):
+            raise SystemExit(f"❌ 체크포인트 로드 실패: {checkpoint_load_path} (6 행동으로 학습된 옛 모델은 8 행동 환경에서 쓸 수 없습니다. 새로 학습하세요.)")
         print(f"✓ 지정된 파인튜닝 체크포인트 로드 완료: {checkpoint_load_path}", flush=True)
     elif stage != "1-1" and os.path.exists("models/champion_mario.pth"):
-        agent.load("models/champion_mario.pth")
-        print(f"✓ 1-1 챔피언 마리오 지능(models/champion_mario.pth) 자동 계승 완료! (전이 학습)", flush=True)
+        if agent.load("models/champion_mario.pth"):
+            print(f"✓ 1-1 챔피언 마리오 지능(models/champion_mario.pth) 자동 계승 완료! (전이 학습)", flush=True)
+        else:
+            print(f"⚠️ models/champion_mario.pth 를 이어받지 못해 처음부터 학습합니다. (6 행동으로 학습된 옛 모델은 8 행동 환경에서 쓸 수 없습니다. 새로 학습하세요.)", flush=True)
 
     viewer = None
     if not headless:
@@ -60,7 +65,7 @@ def run_mario_training(
     is_human = False
     step_count = 0
     current_stage_idx = 0
-    stages_seq = ["1-1", "1-2", "1-4"]
+    stages_seq = ["1-1", "1-2", "1-3", "1-4"]
 
     try:
         for ep in range(1, episodes + 1):
@@ -233,12 +238,13 @@ def run_mario_training(
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="SuperMario-PPO Training & Fine-Tuning")
-    parser.add_argument("--stage", type=str, default="1-1", choices=["1-1", "1-2", "1-4", "all"], help="World stage")
+    parser.add_argument("--stage", type=str, default="1-1", choices=["1-1", "1-2", "1-3", "1-4", "all"], help="World stage")
     parser.add_argument("--epochs", type=int, default=300, help="Total training epochs")
     parser.add_argument("--lr", type=float, default=0.00025, help="Learning rate (use 0.00005 for fine-tuning)")
     parser.add_argument("--load", type=str, default=None, help="Base checkpoint path to fine-tune from")
     parser.add_argument("--save", type=str, default="models/best_mario.pth", help="Checkpoint save path")
     parser.add_argument("--headless", action="store_true", help="Headless ultra-speed mode")
+    parser.add_argument("--frame-skip", type=int, default=4, help="Repeat each action for N NES frames (same as SuperMario-MultiPPO)")
 
     args = parser.parse_args()
     run_mario_training(
@@ -248,4 +254,5 @@ if __name__ == "__main__":
         model_save_path=args.save,
         checkpoint_load_path=args.load,
         headless=args.headless,
+        frame_skip=args.frame_skip,
     )
