@@ -124,3 +124,29 @@ class TestNesMarioEnv(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestKoreanInputKeys(unittest.TestCase):
+    """#37: hotkeys must work while the macOS Korean input source is active."""
+
+    @classmethod
+    def setUpClass(cls):
+        import os
+        os.environ.setdefault('SDL_VIDEODRIVER', 'dummy')
+        import pygame
+        pygame.init()
+        cls.pygame = pygame
+
+    def test_hangul_keycode_matches_by_scancode(self):
+        from gui.keys import match_key
+        pg = self.pygame
+        # Korean 2-Set: the H key arrives as 'ㅗ' with the H scancode.
+        event = pg.event.Event(pg.KEYDOWN, key=ord('ㅗ'), scancode=pg.KSCAN_H)
+        self.assertTrue(match_key(event, pg.K_h, pg.KSCAN_H))
+        self.assertFalse(match_key(event, pg.K_r, pg.KSCAN_R))
+
+    def test_latin_keycode_still_matches(self):
+        from gui.keys import match_key
+        pg = self.pygame
+        event = pg.event.Event(pg.KEYDOWN, key=pg.K_s, scancode=pg.KSCAN_S)
+        self.assertTrue(match_key(event, pg.K_s, pg.KSCAN_S))
