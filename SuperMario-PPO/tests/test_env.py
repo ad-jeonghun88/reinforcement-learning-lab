@@ -2,6 +2,7 @@
 Unit tests for Mario Environment, Image Resizing, and 4-Frame Stacker.
 """
 
+import pathlib
 import unittest
 import numpy as np
 
@@ -41,12 +42,28 @@ class TestMarioEnv(unittest.TestCase):
     def test_mario_env_step(self):
         env = MarioEnvironment()
         state = env.reset()
-        self.assertEqual(state.shape, (4, 84, 84))
+        self.assertEqual(state.shape, (8, 84, 84))
 
         next_state, reward, done, info = env.step(4)  # Dash Jump
-        self.assertEqual(next_state.shape, (4, 84, 84))
+        self.assertEqual(next_state.shape, (8, 84, 84))
         self.assertIn("x_pos", info)
         self.assertIn("progress", info)
+
+
+class TestSharedWithMultiMario(unittest.TestCase):
+    """The single and multi Mario projects must train on the same game, rewards and actions."""
+
+    def test_env_files_match_multi_mario(self):
+        here = pathlib.Path(__file__).resolve().parents[1] / 'env'
+        multi = pathlib.Path(__file__).resolve().parents[2] / 'SuperMario-MultiPPO' / 'env'
+        if not multi.is_dir():
+            self.skipTest('SuperMario-MultiPPO is not next to this project')
+        for name in ('mario_env.py', 'actions.py', 'wrappers.py'):
+            with self.subTest(file=name):
+                self.assertEqual(
+                    (here / name).read_text(), (multi / name).read_text(),
+                    f'env/{name} differs from SuperMario-MultiPPO: copy the changed file to both',
+                )
 
 
 if __name__ == "__main__":
