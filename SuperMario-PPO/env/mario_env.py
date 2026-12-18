@@ -102,7 +102,9 @@ NES_GOOMBA_SKIN = (228, 144, 48)
 NES_MUSHROOM_RED = (228, 0, 88)
 NES_MUSHROOM_WHITE = (252, 252, 252)
 NES_CLOUD_WHITE = (252, 252, 252)
-NES_HILL_GREEN = (0, 168, 0)
+# Background hill. Not pipe green (0, 168, 0): both were grey 99 in the 84x84 grayscale input at
+# the same height above the ground, so hills looked like pipes. Grey ~131, close to the sky (143).
+NES_HILL_GREEN = (64, 168, 112)
 NES_BOWSER_GREEN = (0, 168, 0)
 NES_BOWSER_ORANGE = (228, 144, 48)
 
@@ -756,27 +758,31 @@ class RetroMario11Engine:
         # 1. Stage Scenery
         if self.stage in ("1-1", "1-3"):
             if self.stage == "1-1":
-                for hx in [0, 480, 960, 1440, 1920, 2400]:
+                for hx in [0, 300]:  # offsets inside the 600 px wrap period (see clouds)
                     sx = int(hx - cam_x * 0.4) % 600 - 100
                     if -80 <= sx <= self.width:
                         for dy in range(40):
                             y = int(self.ground_y - dy)
-                            x1 = max(0, sx + 40 - dy)
-                            x2 = min(self.width, sx + 40 + dy)
+                            x1 = max(0, sx + dy)        # wide at the base, narrow at the top
+                            x2 = min(self.width, sx + 80 - dy)
                             if x1 < x2 and 0 <= y < self.height:
                                 screen[y, x1:x2] = NES_HILL_GREEN
 
-            for cx in [80, 320, 680, 1100, 1500, 2000]:
+            # Offsets spread inside the 400 px wrap period. The old world positions folded onto
+            # 0 / 80 / 280-320 px, so clouds overlapped into one long bar.
+            for cx in [0, 135, 270]:
                 sx = int(cx - cam_x * 0.2) % 400 - 50
                 if -60 <= sx <= self.width:
-                    screen[50:66, max(0, sx):min(self.width, sx + 48)] = NES_CLOUD_WHITE
-                    screen[42:50, max(0, sx + 12):min(self.width, sx + 36)] = NES_CLOUD_WHITE
+                    # Clamp both ends: a negative stop index wraps in numpy, which drew a
+                    # full-width white bar whenever a cloud sat just left of the screen.
+                    screen[50:66, max(0, sx):max(0, min(self.width, sx + 48))] = NES_CLOUD_WHITE
+                    screen[42:50, max(0, sx + 12):max(0, min(self.width, sx + 36))] = NES_CLOUD_WHITE
             if self.stage == "1-3":
                 # Extra low-altitude sky clouds for World 1-3 depth
-                for cx in [160, 520, 880, 1280, 1720]:
+                for cx in [70, 210, 350]:  # spread inside the 420 px wrap period
                     sx = int(cx - cam_x * 0.35) % 420 - 50
                     if -60 <= sx <= self.width:
-                        screen[100:114, max(0, sx):min(self.width, sx + 56)] = NES_CLOUD_WHITE
+                        screen[100:114, max(0, sx):max(0, min(self.width, sx + 56))] = NES_CLOUD_WHITE
 
         elif self.stage == "1-2":
             # Cave Ceiling (y=0..24)
@@ -809,8 +815,7 @@ class RetroMario11Engine:
                 screen[208:212, gx] = ground_top
                 if int(world_x) % 16 == 0:
                     screen[208:240, gx] = [0, 0, 0]
-                if int(gx) % 16 == 0:
-                    screen[224, gx:min(self.width, gx+16)] = [0, 0, 0]
+                screen[224, gx] = [0, 0, 0]  # per column, so the line never runs into a pit
 
         # 3. Question Blocks & Bricks
         for b in self.blocks:
