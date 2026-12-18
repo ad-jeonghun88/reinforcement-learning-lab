@@ -122,5 +122,29 @@ class TestNesMarioEnv(unittest.TestCase):
             NesMarioEnvironment(stage='all')
 
 
+class TestConfig(unittest.TestCase):
+    """#27: settings come from config.yaml; command-line values override them."""
+
+    def test_default_config_loads(self):
+        from config import load_config
+        config = load_config()
+        self.assertEqual(config['ppo']['reward_scale'], 0.1)
+        self.assertEqual(config['train']['frame_skip'], 4)
+
+    def test_missing_key_is_reported(self):
+        import tempfile
+        from config import load_config
+        with tempfile.NamedTemporaryFile('w', suffix='.yaml', delete=False) as broken:
+            broken.write('train: {}\nppo: {}\nnes_reward: {}\n')
+        with self.assertRaises(ValueError) as caught:
+            load_config(broken.name)
+        self.assertIn('ppo.lr', str(caught.exception))
+
+    def test_override_ignores_unset_values(self):
+        from config import override
+        merged = override({'stage': '1-1', 'epochs': 300}, stage='1-3', epochs=None)
+        self.assertEqual(merged, {'stage': '1-3', 'epochs': 300})
+
+
 if __name__ == "__main__":
     unittest.main()
