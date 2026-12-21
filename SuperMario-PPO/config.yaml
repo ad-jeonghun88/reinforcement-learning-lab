@@ -42,6 +42,6 @@ nes_reward:
   super_hit: 50.0             # 큰 마리오가 맞아 작아짐 (감점)
   death: 500.0                # 사망 (감점)
   stuck: 500.0                # 정체 (감점)
-  stuck_limit_frames: 240     # 새 최고 x 없이 이 프레임 수가 지나면 정체 (60 프레임 = 1초)
+  stuck_limit_frames: 420     # 새 최고 x 없이 이 프레임 수가 지나면 정체 (60 프레임 = 1초, 7초)
   clear: 150.0                # 작은 마리오로 클리어
   clear_super: 300.0          # 큰 마리오로 클리어
