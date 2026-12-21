@@ -217,6 +217,19 @@ class TestSnapshotsAndVideos(unittest.TestCase):
             self.assertEqual(len(results), 1)
             self.assertGreater(out_path.stat().st_size, 0)
 
+    def test_multi_snapshots_are_listed_in_updates(self):
+        # #47: the multi trainer saves upd_XXXX.pth (PPO updates, not games).
+        import tempfile
+        from record_videos import snapshot_files, snapshot_unit
+        with tempfile.TemporaryDirectory() as folder:
+            folder = pathlib.Path(folder)
+            for name in ('upd_0050.pth', 'upd_0000.pth', 'notes.pth'):
+                (folder / name).write_bytes(b'')
+            snapshots = snapshot_files(folder)
+            self.assertEqual([count for count, _ in snapshots], [0, 50])
+            self.assertEqual(snapshot_unit(snapshots[1][1]), 'updates')
+            self.assertEqual(snapshot_unit(folder / 'ep_00500.pth'), 'training games')
+
 
 if __name__ == "__main__":
     unittest.main()

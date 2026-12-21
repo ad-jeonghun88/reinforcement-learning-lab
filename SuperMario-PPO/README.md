@@ -124,6 +124,12 @@ python record_videos.py --snapshot-dir models/snapshots/best_mario_nes_11 --nes 
 # -> recordings/best_mario_nes_11/ep_00000.mp4, ep_00500.mp4, ..., all.mp4 (전부 이은 영상)
 ```
 
+멀티 학습기 스냅샷(`upd_XXXX.pth`, 업데이트 횟수)도 같은 명령으로 영상을 만듭니다. 화면 위에 "after N updates" 로 표시됩니다.
+
+```bash
+python record_videos.py --snapshot-dir ../SuperMario-MultiPPO/models/snapshots_multi_nes_11 --nes --concat
+```
+
 - `--episodes N`: 모델마다 N판 녹화, `--deterministic`: 가장 확률 높은 행동만, `--seed`: 무작위 시드
 
 ---
