@@ -151,7 +151,8 @@ def main():
         from env.nes_mario_env import NesMarioEnvironment
         env = NesMarioEnvironment(
             stage=train_cfg['stage'], frame_skip=train_cfg['frame_skip'],
-            reward=config['nes_reward'])
+            reward=config['nes_reward'],
+            auto_release_jump=train_cfg['nes_auto_release_jump'])
     else:
         env = MarioEnvironment(stage=train_cfg['stage'], frame_skip=train_cfg['frame_skip'])
     fps = max(1, NES_FPS // train_cfg['frame_skip'])  # one video frame per action = real speed

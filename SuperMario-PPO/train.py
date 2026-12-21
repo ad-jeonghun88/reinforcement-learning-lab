@@ -57,7 +57,8 @@ def run_mario_training(
     if use_nes:
         from env.nes_mario_env import NesMarioEnvironment
         env = NesMarioEnvironment(
-            stage=stage, frame_skip=frame_skip, reward=config['nes_reward'])
+            stage=stage, frame_skip=frame_skip, reward=config['nes_reward'],
+            auto_release_jump=config['train']['nes_auto_release_jump'])
     else:
         env = MarioEnvironment(stage=stage, frame_skip=frame_skip)
     agent = MarioPPOAgent(

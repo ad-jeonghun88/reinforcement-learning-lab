@@ -15,6 +15,7 @@ train:
   min_rollout_steps: 256  # 판이 끝났을 때 이만큼 모였으면 학습
   snapshot_every: 500     # 이 판 수마다 모델을 따로 저장 (0 이면 끄기). 시작 전(0판)도 저장
   snapshot_dir: ""        # 저장 폴더. 비우면 models/snapshots/<save 파일 이름>
+  nes_auto_release_jump: true  # 실제 NES: A 를 누른 채 착지하면 그 프레임만 A 를 뗌 (원작은 다시 눌러야 뜀, #32)
 
 ppo:
   lr: 0.00025
@@ -41,6 +42,6 @@ nes_reward:
   super_hit: 50.0             # 큰 마리오가 맞아 작아짐 (감점)
   death: 500.0                # 사망 (감점)
   stuck: 500.0                # 정체 (감점)
-  stuck_limit_frames: 240     # 새 최고 x 없이 이 프레임 수가 지나면 정체 (60 프레임 = 1초)
+  stuck_limit_frames: 420     # 새 최고 x 없이 이 프레임 수가 지나면 정체 (60 프레임 = 1초, 7초)
   clear: 150.0                # 작은 마리오로 클리어
   clear_super: 300.0          # 큰 마리오로 클리어
