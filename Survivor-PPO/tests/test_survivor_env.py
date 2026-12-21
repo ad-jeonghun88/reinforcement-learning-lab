@@ -71,5 +71,21 @@ class TestSurvivorPPO(unittest.TestCase):
         self.assertIsInstance(loss, float)
 
 
+class TestSurvivalFirstRewards(unittest.TestCase):
+    """#53: dying must cost more than any gem is worth."""
+
+    def test_death_costs_more_than_the_best_gem(self):
+        from env import survivor_env as se
+        red_gem_value = 10
+        best_gem = se.GEM_REWARD_PER_VALUE * red_gem_value + se.GEM_REWARD_BASE + se.LEVEL_UP_REWARD
+        self.assertGreater(se.DEATH_PENALTY, best_gem)
+
+    def test_a_minute_alive_beats_a_blue_gem(self):
+        from env import survivor_env as se
+        steps_per_minute = 30 * 60
+        blue_gem = se.GEM_REWARD_PER_VALUE * 1 + se.GEM_REWARD_BASE
+        self.assertGreater(se.SURVIVAL_REWARD_PER_STEP * steps_per_minute, blue_gem)
+
+
 if __name__ == "__main__":
     unittest.main()

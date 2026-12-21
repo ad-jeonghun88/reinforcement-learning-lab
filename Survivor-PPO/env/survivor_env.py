@@ -15,6 +15,18 @@ import numpy as np
 
 from env.weapons import MagicWand, GarlicAura, SpinningOrbs, Projectile
 
+# Rewards (#53). Survival comes first: dying must cost more than any gem is worth, or the agent
+# learns to dive into the crowd where gems drop (the old values -25 death vs +75..+525 per gem
+# made a trained model die after ~3 min while an untrained one survived ~9.5 min).
+SURVIVAL_REWARD_PER_STEP = 0.1        # 30 steps per second -> +3 per second alive
+DEATH_PENALTY = 500.0
+DAMAGE_PENALTY_PER_HP = 2.0           # losing all 100 HP costs 200 on top of DEATH_PENALTY
+GEM_REWARD_PER_VALUE = 5.0            # blue 7.5, green 17.5, red 52.5 with GEM_REWARD_BASE
+GEM_REWARD_BASE = 2.5
+LEVEL_UP_REWARD = 10.0
+GEM_APPROACH_REWARD_PER_PX = 0.05     # shaping only, ~+0.2 per step while running to a gem
+IDLE_WITH_GEMS_PENALTY = 0.1
+
 
 class ExpGem:
     def __init__(self, x: float, y: float, gem_type: str = "blue"):
@@ -243,7 +255,7 @@ class SurvivorEnvironment:
     def step(self, action: int) -> Tuple[np.ndarray, float, bool, Dict[str, Any]]:
         self.step_count += 1
         self.time_alive += 1.0 / 30.0  # 30 FPS physics step
-        reward = 0.005  # Base survival tick reward
+        reward = SURVIVAL_REWARD_PER_STEP
 
         # Record distance to closest gem before movement (for potential-based gradient)
         dist_to_gem_before = min((math.hypot(g.x - self.player_x, g.y - self.player_y) for g in self.gems), default=None)
@@ -256,7 +268,7 @@ class SurvivorEnvironment:
 
         # Active mobility reward & Heavy Anti-camping penalty
         if act_idx == 0:
-            reward -= 0.50 if self.gems else -0.05  # Strong penalty for standing still when gems are waiting!
+            reward -= IDLE_WITH_GEMS_PENALTY if self.gems else -0.05
         else:
             reward += 0.03  # Reward active movement and kiting
 
@@ -264,7 +276,7 @@ class SurvivorEnvironment:
         if self.gems and dist_to_gem_before is not None:
             dist_to_gem_after = min(math.hypot(g.x - self.player_x, g.y - self.player_y) for g in self.gems)
             approach_delta = dist_to_gem_before - dist_to_gem_after
-            reward += approach_delta * 0.85  # Immediate +3.06 reward per step when running towards gem!
+            reward += approach_delta * GEM_APPROACH_REWARD_PER_PX
 
         # Arena sector exploration reward (8x6 grid = 48 sectors)
         curr_sector = (int(self.player_x // 100), int(self.player_y // 100))
@@ -363,7 +375,7 @@ class SurvivorEnvironment:
         # Apply damage to player
         if damage_taken > 0:
             self.hp -= damage_taken
-            reward -= (damage_taken * 0.4)
+            reward -= damage_taken * DAMAGE_PENALTY_PER_HP
 
         # 5. EXP Gems Magnet & Collection (Supercharged Dopamine Reward + 5% Damage Buff!)
         gems_remaining: List[ExpGem] = []
@@ -376,7 +388,7 @@ class SurvivorEnvironment:
                 # Collected gem: Boost damage by 5%!
                 self.exp += gem.value
                 self.damage_multiplier += 0.05  # +5% Permanent Damage Buff per Gem!
-                reward += (50.0 * gem.value) + 25.0  # Massive dopamine collection reward (+75.0 for Blue, +175.0 for Green, +525.0 for Red)!
+                reward += GEM_REWARD_PER_VALUE * gem.value + GEM_REWARD_BASE
 
                 # Check Level Up
                 if self.exp >= self.exp_to_next:
@@ -384,7 +396,7 @@ class SurvivorEnvironment:
                     self.exp -= self.exp_to_next
                     self.exp_to_next = int(self.exp_to_next * 1.4) + 5
                     self.hp = min(self.max_hp, self.hp + 15.0)  # Balanced heal on level up
-                    reward += 60.0  # Supercharged level up bonus!
+                    reward += LEVEL_UP_REWARD
                     # Auto upgrade weapons in cycle
                     if self.level % 3 == 1:
                         self.wand.level += 1
@@ -431,7 +443,7 @@ class SurvivorEnvironment:
         done = False
         if self.hp <= 0:
             done = True
-            reward -= 25.0
+            reward -= DEATH_PENALTY
         elif self.max_steps is not None and self.step_count >= self.max_steps:
             done = True
             reward += 30.0
