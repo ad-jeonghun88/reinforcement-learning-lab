@@ -4,3 +4,6 @@ pygame>=2.5.0
 numpy>=1.24.0
 matplotlib>=3.7.0
 Pillow>=10.0.0
+gym-super-mario-bros>=7.4.0  # --nes
+nes-py>=8.2.1
+pyyaml>=6.0

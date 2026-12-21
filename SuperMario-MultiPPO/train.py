@@ -24,6 +24,10 @@ from gui.multi_screen_viewer import MultiMarioViewer, match_key
 from models.ppo_agent import MultiMarioPPOAgent
 
 
+# NES time limit 400 game seconds = about 9600 frames = 2400 steps at frame skip 4.
+NES_EVAL_MAX_STEPS = 2500
+
+
 def evaluate_mario_stages(
     agent: MultiMarioPPOAgent,
     stages: List[str],
@@ -32,6 +36,7 @@ def evaluate_mario_stages(
     frame_skip: int = 4,
     progress_cb=None,
     episodes: int = 10,
+    nes: bool = False,
 ) -> Dict[str, Any]:
     """Evaluates the agent on every stage and returns averaged generalization metrics.
 
@@ -40,9 +45,15 @@ def evaluate_mario_stages(
     so one-shot scores made best-model selection mostly luck.
 
     progress_cb(stage, stage_idx, step, max_steps) is called periodically (GUI responsiveness).
+    nes=True plays the real NES game: one emulator per stage, reused across episodes (starting
+    one takes about a second), and max_steps is raised to NES_EVAL_MAX_STEPS because the game
+    clock or the stuck limit ends every episode anyway.
     """
     episodes = max(1, int(episodes))
     results = []
+    if nes:
+        from env.nes_mario_env import NesMarioEnvironment
+        max_steps = max(max_steps, NES_EVAL_MAX_STEPS)
 
     for st_idx, st in enumerate(stages):
         clears = 0
@@ -53,8 +64,9 @@ def evaluate_mario_stages(
         jumps: List[int] = []
         end_reasons: collections.Counter = collections.Counter()
 
+        nes_env = NesMarioEnvironment(stage=st, frame_skip=frame_skip) if nes else None
         for _ in range(episodes):
-            env = MarioEnvironment(stage=st, frame_skip=frame_skip)
+            env = nes_env if nes else MarioEnvironment(stage=st, frame_skip=frame_skip)
             state = env.reset()
             ep_reward = 0.0
             info: Dict[str, Any] = {"x_pos": 40.0, "progress": 0.0, "flag": False}
@@ -85,6 +97,8 @@ def evaluate_mario_stages(
             steps_list.append(steps)
             rewards.append(ep_reward)
             jumps.append(int(info.get("jumps", 0)))
+        if nes_env is not None:
+            nes_env.gym_env.close()
 
         clear_rate = clears / episodes
         results.append(
@@ -155,18 +169,20 @@ def run_multi_mario_training(
     frame_skip: int = 4,
     start_update: int = 0,
     eval_episodes: int = 10,
+    nes: bool = False,
 ) -> Dict[str, Any]:
     eval_stages = list(ALL_STAGES) if stage == "all" else [stage]
 
     print("=" * 78)
     print(f"🍄  SuperMario-MultiPPO: [{num_envs}개 동시 병렬 화면] [{stage}] 멀티스테이지 PPO 훈련")
+    print(f"• 게임: {'실제 NES (에뮬레이터 ' + str(num_envs) + '개 병렬 프로세스)' if nes else '자체 엔진'}")
     print(f"• 스테이지: {', '.join(eval_stages)} | FrameSkip: {frame_skip} (8-Stack = {8 * frame_skip}프레임/{8 * frame_skip / 60:.2f}초) | 업데이트: {total_updates}회")
     print(f"• 롤아웃: {rollout_steps}×{num_envs}={rollout_steps * num_envs}스텝 | LR: {lr} -> 3e-5 (Cosine) | Entropy: 0.070 -> 0.012 | RScale: 0.1")
     if snapshot_every > 0:
         print(f"• 녹화용 스냅샷 저장: 매 {snapshot_every} 업데이트 -> {snapshot_dir}/")
     print("=" * 78, flush=True)
 
-    vec_env = VectorizedMarioEnv(num_envs=num_envs, stage=stage, frame_skip=frame_skip)
+    vec_env = VectorizedMarioEnv(num_envs=num_envs, stage=stage, frame_skip=frame_skip, nes=nes)
     agent = MultiMarioPPOAgent(
         in_channels=8,
         num_actions=8,
@@ -206,11 +222,11 @@ def run_multi_mario_training(
         # Resume: the bar to beat is the best model saved so far, not the resumed checkpoint.
         ref_agent = MultiMarioPPOAgent(in_channels=8, num_actions=8, num_envs=1)
         ref_agent.load(model_save_path)
-        best_eval = evaluate_mario_stages(ref_agent, eval_stages, frame_skip=frame_skip, episodes=eval_episodes)
+        best_eval = evaluate_mario_stages(ref_agent, eval_stages, frame_skip=frame_skip, episodes=eval_episodes, nes=nes)
         del ref_agent
         print_eval_table(start_update, best_eval, label=f"BEST SO FAR: {os.path.basename(model_save_path)}")
     else:
-        best_eval = evaluate_mario_stages(agent, eval_stages, frame_skip=frame_skip, episodes=eval_episodes)
+        best_eval = evaluate_mario_stages(agent, eval_stages, frame_skip=frame_skip, episodes=eval_episodes, nes=nes)
         print_eval_table(0, best_eval, label="BASELINE")
     best_score_tuple = best_eval["score_tuple"]
 
@@ -424,7 +440,8 @@ def run_multi_mario_training(
 
                 cur_eval = run_with_live_demo(
                     lambda: evaluate_mario_stages(
-                        agent, eval_stages, frame_skip=frame_skip, progress_cb=_eval_progress, episodes=eval_episodes
+                        agent, eval_stages, frame_skip=frame_skip, progress_cb=_eval_progress, episodes=eval_episodes,
+                        nes=nes,
                     ),
                     f"Upd {update} 📊평가",
                 )
@@ -449,6 +466,7 @@ def run_multi_mario_training(
     finally:
         if viewer:
             viewer.close()
+        vec_env.close()
 
     final_path = model_save_path.replace(".pth", "_final.pth")
     agent.save(final_path)
@@ -478,6 +496,7 @@ if __name__ == "__main__":
     parser.add_argument("--eval-episodes", type=int, default=10, help="Stochastic evaluation episodes per stage (averaged; 5 swung mean progress by ~10%%p)")
     parser.add_argument("--start-update", type=int, default=0, help="Resume: update index already completed (continues LR/entropy schedules)")
     parser.add_argument("--headless", action="store_true", help="Headless ultra-speed mode")
+    parser.add_argument("--nes", action="store_true", help="Real NES game (gym-super-mario-bros), one emulator process per env")
 
     args = parser.parse_args()
     run_multi_mario_training(
@@ -497,4 +516,5 @@ if __name__ == "__main__":
         frame_skip=args.frame_skip,
         start_update=args.start_update,
         eval_episodes=args.eval_episodes,
+        nes=args.nes,
     )

@@ -151,7 +151,6 @@ def main():
         from env.nes_mario_env import NesMarioEnvironment
         env = NesMarioEnvironment(
             stage=train_cfg['stage'], frame_skip=train_cfg['frame_skip'],
-            reward=config['nes_reward'],
             auto_release_jump=train_cfg['nes_auto_release_jump'])
     else:
         env = MarioEnvironment(stage=train_cfg['stage'], frame_skip=train_cfg['frame_skip'])

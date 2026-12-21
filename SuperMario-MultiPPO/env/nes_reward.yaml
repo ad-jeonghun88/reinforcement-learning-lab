@@ -1,0 +1,17 @@
+# 실제 NES 게임 보상 (SuperMario-PPO · SuperMario-MultiPPO 공용, 두 프로젝트에 같은 파일).
+# 게임이 알려 주는 x · y 위치, 생명, 상태, 깃발로 계산한다.
+# 바꿀 때는 두 프로젝트의 env/nes_reward.yaml 을 함께 바꾼다.
+progress_per_px: 1.0        # 새 최고 x 1 px 당
+velocity_per_px: 0.40       # 오른쪽으로 움직인 1 px 당 (프레임마다)
+min_forward_px: 0.2         # 이보다 덜 움직이면 멈춘 것으로 봄
+not_moving_cost: 0.05       # 멈춰 있을 때 프레임당 비용
+no_progress_cost: 0.02      # 새 최고 x 가 없을 때 프레임당 비용
+new_max_x_margin_px: 1.0    # 새 최고 x 로 칠 최소 증가량
+ground_run: 2.5             # 땅 위에서 앞으로 나아간 프레임 보너스
+mushroom: 150.0             # 버섯 먹고 커짐
+super_hit: 50.0             # 큰 마리오가 맞아 작아짐 (감점)
+death: 500.0                # 사망 (감점)
+stuck: 500.0                # 정체 (감점)
+stuck_limit_frames: 420     # 새 최고 x 없이 이 프레임 수가 지나면 정체 (60 프레임 = 1초, 7초)
+clear: 150.0                # 작은 마리오로 클리어
+clear_super: 300.0          # 큰 마리오로 클리어

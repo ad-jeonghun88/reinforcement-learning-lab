@@ -25,8 +25,21 @@ def end_cause(info: Dict[str, Any]) -> str:
 
 
 class VectorizedMarioEnv:
-    def __init__(self, num_envs: int = 8, stage: str = "1-1", stages: List[str] = None, frame_skip: int = 4):
+    def __init__(
+        self,
+        num_envs: int = 8,
+        stage: str = "1-1",
+        stages: List[str] = None,
+        frame_skip: int = 4,
+        nes: bool = False,
+    ):
+        """
+        Args:
+            nes: Real NES game (gym-super-mario-bros), one emulator process per env.
+                False uses the custom engine in this process.
+        """
         self.num_envs = num_envs
+        self.nes = nes
         self.stage = stage
         self.frame_skip = max(1, int(frame_skip))
         if stages is not None and len(stages) > 0:
@@ -36,7 +49,11 @@ class VectorizedMarioEnv:
         else:
             self.env_stages = [stage for _ in range(num_envs)]
 
-        self.envs = [MarioEnvironment(stage=st, frame_skip=self.frame_skip) for st in self.env_stages]
+        if nes:
+            from env.nes_worker import NesSubprocEnv
+            self.envs = [NesSubprocEnv(stage=st, frame_skip=self.frame_skip) for st in self.env_stages]
+        else:
+            self.envs = [MarioEnvironment(stage=st, frame_skip=self.frame_skip) for st in self.env_stages]
 
         # Tracking state
         self.current_states = np.zeros((num_envs, 8, 84, 84), dtype=np.float32)
@@ -79,8 +96,15 @@ class VectorizedMarioEnv:
         dones = np.zeros(self.num_envs, dtype=bool)
         infos = []
 
-        for i, (env, action) in enumerate(zip(self.envs, actions)):
-            next_state, reward, done, info = env.step(action)
+        if self.nes:
+            # Start every emulator before waiting for any, so they run at the same time.
+            for env, action in zip(self.envs, actions):
+                env.step_async(action)
+            results = [env.step_wait() for env in self.envs]
+        else:
+            results = [env.step(action) for env, action in zip(self.envs, actions)]
+
+        for i, (env, (next_state, reward, done, info)) in enumerate(zip(self.envs, results)):
             rewards[i] = reward
             dones[i] = done
             self.ep_rewards[i] += reward
@@ -105,6 +129,12 @@ class VectorizedMarioEnv:
             infos.append(info)
 
         return self.current_states.copy(), rewards, dones, infos
+
+    def close(self):
+        """Stops the emulator processes (NES only; the custom engine has nothing to stop)."""
+        for env in self.envs:
+            if hasattr(env, "close"):
+                env.close()
 
     def get_rgb_frames(self) -> List[np.ndarray]:
         """Returns the list of N (240, 256, 3) RGB screen arrays for GUI multi-rendering."""

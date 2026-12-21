@@ -38,3 +38,17 @@ python train.py --headless --updates 300
 # 5. 기존 챔피언 뇌로 1-2 지하 동굴 8-병렬 전이 훈련
 python train.py --stage 1-2
 ```
+
+### 실제 NES 게임으로 병렬 학습 (`--nes`)
+
+자체 엔진 대신 실제 NES 슈퍼마리오(`gym-super-mario-bros`)로 학습합니다. 에뮬레이터를 환경마다 별도 프로세스로 띄워 동시에 돌립니다 (8개 기준 1개를 차례로 돌릴 때보다 약 4.5배).
+
+```bash
+python train.py --nes --stage 1-1 --updates 1000 --save models/best_multi_nes_11.pth --snapshot-dir models/snapshots_multi_nes_11
+python train.py --nes --stage all --updates 1000 --save models/best_multi_nes_all.pth   # 1-1 ~ 1-4
+```
+
+- 환경 · 보상 · 행동은 싱글 마리오의 `--nes` 와 같은 파일입니다 (`env/nes_mario_env.py`, `env/nes_reward.yaml`, 두 프로젝트에 같은 내용)
+- 착지할 때 A 를 자동으로 한 프레임 떼어 점프 행동을 계속 골라도 다시 뜁니다 (원작은 A 를 다시 눌러야 뜀)
+- 평가도 실제 게임으로 합니다. 게임 시간 또는 정체(7초)로 판이 끝나므로 한 판 최대 2500 스텝입니다
+- 구덩이 · 굼바 · 밟기 보상은 없습니다 (게임 안 물체 위치를 알 수 없음)

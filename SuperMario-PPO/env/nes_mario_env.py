@@ -7,11 +7,12 @@ flag_get, time) are ported from the custom engine. Pit / goomba / stomp / pipe /
 and the near-obstacle jump discount need object positions the game does not expose.
 """
 
+import pathlib
 from typing import Any, Dict, Final
 
 import numpy as np
+import yaml
 
-from config import load_config
 from env.actions import NES_ACTIONS
 from env.wrappers import FrameStackWrapper
 
@@ -21,6 +22,28 @@ STAGE_END_X: Final = {'1-1': 3161.0}
 DEFAULT_STAGE_END_X: Final = 3161.0
 
 FRAME_STACK: Final = 8
+
+NES_REWARD_PATH: Final = pathlib.Path(__file__).with_name('nes_reward.yaml')
+NES_REWARD_KEYS: Final = (
+    'progress_per_px', 'velocity_per_px', 'min_forward_px', 'not_moving_cost',
+    'no_progress_cost', 'new_max_x_margin_px', 'ground_run', 'mushroom', 'super_hit',
+    'death', 'stuck', 'stuck_limit_frames', 'clear', 'clear_super',
+)
+
+
+def load_nes_reward(path: str | pathlib.Path | None = None) -> dict[str, float]:
+    """Read the NES reward values (env/nes_reward.yaml, shared by the single and multi trainers).
+
+    Raises:
+        ValueError: if a reward key is missing.
+    """
+    reward_path = pathlib.Path(path) if path is not None else NES_REWARD_PATH
+    with reward_path.open(encoding='utf-8') as reward_file:
+        reward = yaml.safe_load(reward_file) or {}
+    missing = [key for key in NES_REWARD_KEYS if key not in reward]
+    if missing:
+        raise ValueError(f'{reward_path}: missing rewards {", ".join(missing)}')
+    return reward
 
 # SMB RAM 0x001D: Mario's float state (0 on the ground, 1 jumping, 2 falling, 3 flagpole).
 # Source: https://datacrystal.tcrf.net/wiki/Super_Mario_Bros./RAM_map
@@ -50,7 +73,7 @@ class NesMarioEnvironment:
         Args:
             stage: World-stage such as '1-1'. 'all' is not supported.
             frame_skip: NES frames to repeat each action for.
-            reward: The 'nes_reward' section of config.yaml. None reads config.yaml.
+            reward: Reward values. None reads env/nes_reward.yaml.
             auto_release_jump: Release A for one frame when Mario lands with A held. The game
                 only jumps on a new A press, so an agent that keeps choosing a jump action would
                 otherwise stand still against a tall pipe after the first jump (#32).
@@ -63,7 +86,7 @@ class NesMarioEnvironment:
         self.stage = stage
         self.frame_skip = max(1, int(frame_skip))
         self.auto_release_jump = auto_release_jump
-        self.reward = reward if reward is not None else load_config()['nes_reward']
+        self.reward = reward if reward is not None else load_nes_reward()
         self.frame_stacker = FrameStackWrapper(num_stack=FRAME_STACK)
         self.current_rgb_frame: np.ndarray | None = None
         self.gym_env = self._make_gym_env(stage)
