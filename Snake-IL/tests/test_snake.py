@@ -97,5 +97,18 @@ class TestBehaviorCloning(unittest.TestCase):
         self.assertEqual(meta['games'], 30)
 
 
+class TestNetworkTrace(unittest.TestCase):
+    def test_trace_matches_the_policy(self):
+        import torch
+        from models.policy_net import SnakePolicy
+        torch.manual_seed(0)
+        policy = SnakePolicy().eval()
+        state = SnakeEnvironment(seed=0).state()
+        trace = policy.trace(state)
+        self.assertEqual([len(v) for v in trace.layers], [11, 128, 128, 3])
+        self.assertEqual([w.shape for w in trace.weights], [(128, 11), (128, 128), (3, 128)])
+        np.testing.assert_allclose(trace.probabilities, policy.probabilities(state).numpy(), rtol=1e-5)
+
+
 if __name__ == '__main__':
     unittest.main()
