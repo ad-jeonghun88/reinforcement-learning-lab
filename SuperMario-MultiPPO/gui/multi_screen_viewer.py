@@ -207,7 +207,7 @@ class MultiMarioViewer:
         self.screen.fill(self.C_BG)
 
         # Top Header
-        top_title = self.font_title.render("🍄 SUPERMARIO-MULTIPPO: 8-PARALLEL MULTI-STAGE RL", True, self.C_CYAN)
+        top_title = self.font_title.render("SUPERMARIO-MULTIPPO: 8-PARALLEL MULTI-STAGE RL", True, self.C_CYAN)
         self.screen.blit(top_title, (20, 15))
 
         status_tag = "[PAUSED]" if is_paused else f"[SPEED: {speed_mult}x]"
@@ -287,20 +287,20 @@ class MultiMarioViewer:
         pygame.draw.rect(self.screen, self.C_SIDEBAR, (sb_x, sb_y, sb_w, sb_h), border_radius=8)
         pygame.draw.rect(self.screen, self.C_BORDER, (sb_x, sb_y, sb_w, sb_h), 2, border_radius=8)
 
-        dash_t = self.font_title.render("📊 MASTER HUD", True, self.C_CYAN)
+        dash_t = self.font_title.render("MASTER HUD", True, self.C_CYAN)
         self.screen.blit(dash_t, (sb_x + 16, sb_y + 14))
 
         fps = self.clock.get_fps()
         sim_rate = int(round(fps * speed_mult))
         stats = [
-            ("⚡ 병렬 환경:", f"{self.NUM_ENVS}개 동시 (4-Stage)", self.C_GOLD),
-            ("🚩 스테이지 클리어:", stage_clear_text or "평가 대기 중", self.C_GREEN),
-            ("🏆 통합 에피소드:", f"{global_episodes:,}회 완료", self.C_WHITE),
-            ("📍 최고 도달 거리:", f"{best_distance:5.0f} px ({min(100.0, best_distance/2800*100):4.1f}%)", self.C_GREEN),
-            ("🎁 8개 평균 보상:", f"{mean_reward:+7.1f} 점", self.C_CYAN),
-            ("📉 PPO Loss:", f"{last_loss:.4f}", self.C_WHITE),
-            ("💻 디바이스:", f"{device_name.upper()}", self.C_GOLD),
-            ("⏱️ 배속 / 시뮬 속도:", f"{speed_mult}x ({sim_rate} step/s)", self.C_DIM),
+            ("병렬 환경:", f"{self.NUM_ENVS}개 동시 (4-Stage)", self.C_GOLD),
+            ("스테이지 클리어:", stage_clear_text or "평가 대기 중", self.C_GREEN),
+            ("통합 에피소드:", f"{global_episodes:,}회 완료", self.C_WHITE),
+            ("최고 도달 거리:", f"{best_distance:5.0f} px ({min(100.0, best_distance/2800*100):4.1f}%)", self.C_GREEN),
+            ("8개 평균 보상:", f"{mean_reward:+7.1f} 점", self.C_CYAN),
+            ("PPO Loss:", f"{last_loss:.4f}", self.C_WHITE),
+            ("디바이스:", f"{device_name.upper()}", self.C_GOLD),
+            ("배속 / 시뮬 속도:", f"{speed_mult}x ({sim_rate} step/s)", self.C_DIM),
         ]
 
         for i, (k, v, v_col) in enumerate(stats):
@@ -316,7 +316,7 @@ class MultiMarioViewer:
         pygame.draw.rect(self.screen, (14, 18, 28), (sb_x + 12, hk_y, sb_w - 24, 126), border_radius=6)
         pygame.draw.rect(self.screen, self.C_BORDER, (sb_x + 12, hk_y, sb_w - 24, 126), 1, border_radius=6)
 
-        hk_lbl = self.font_small.render("⌨️ 단축키 안내 (한/영 무관)", True, self.C_GOLD)
+        hk_lbl = self.font_small.render("단축키 안내 (한/영 무관)", True, self.C_GOLD)
         self.screen.blit(hk_lbl, (sb_x + 22, hk_y + 8))
 
         hks = [

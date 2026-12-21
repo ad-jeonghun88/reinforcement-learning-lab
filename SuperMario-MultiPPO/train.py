@@ -412,7 +412,7 @@ def run_multi_mario_training(
             rollout_last_states = states  # bootstrap from the true end of the rollout
             loss = run_with_live_demo(
                 lambda: agent.train(rollout_last_states, progress_cb=_train_progress),
-                f"Upd {update} 🧠학습",
+                f"Upd {update} 학습",
             )
             agent.update_lr_cosine(update, total_updates, lr_min=3e-5)
             agent.update_entropy_linear(update, total_updates, ent_end=0.012)
@@ -443,7 +443,7 @@ def run_multi_mario_training(
                         agent, eval_stages, frame_skip=frame_skip, progress_cb=_eval_progress, episodes=eval_episodes,
                         nes=nes,
                     ),
-                    f"Upd {update} 📊평가",
+                    f"Upd {update} 평가",
                 )
                 print_eval_table(update, cur_eval, label="EVAL")
                 if cur_eval["score_tuple"] > best_score_tuple:
