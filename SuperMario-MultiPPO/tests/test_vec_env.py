@@ -203,5 +203,47 @@ class TestSceneryRender(unittest.TestCase):
             self.assertTrue(np.all(column == NES_SKY), world_x)
 
 
+class TestNesParallel(unittest.TestCase):
+    """#41: real NES game in the multi trainer, one emulator process per env."""
+
+    @classmethod
+    def setUpClass(cls):
+        try:
+            import gym_super_mario_bros  # noqa: F401
+        except ImportError:
+            raise unittest.SkipTest("gym-super-mario-bros is not installed")
+
+    def test_worker_matches_in_process_env(self):
+        # The emulator is deterministic, so a worker must give the same results as running
+        # NesMarioEnvironment directly with the same actions.
+        from env.nes_mario_env import NesMarioEnvironment
+        actions = [1, 2, 2, 4, 4, 1, 3, 5, 0, 2] * 6
+        local = NesMarioEnvironment(stage="1-1", frame_skip=4)
+        vec = VectorizedMarioEnv(num_envs=2, stage="1-1", nes=True)
+        try:
+            local.reset()
+            vec.reset()
+            for action in actions:
+                _, local_reward, local_done, local_info = local.step(action)
+                _, rewards, dones, infos = vec.step([action, action])
+                self.assertAlmostEqual(float(rewards[0]), local_reward, places=4)
+                self.assertEqual(infos[1]["x_pos"], local_info["x_pos"])
+                if local_done:
+                    break
+            frames = vec.get_rgb_frames()
+            self.assertEqual(frames[0].shape, (240, 256, 3))
+            self.assertNotIn("rgb_screen", infos[0])
+        finally:
+            vec.close()
+            local.gym_env.close()
+
+    def test_nes_eval_runs(self):
+        from train import evaluate_mario_stages
+        agent = MultiMarioPPOAgent(in_channels=8, num_actions=8, num_envs=1)
+        result = evaluate_mario_stages(agent, ["1-1"], episodes=1, nes=True)
+        self.assertEqual(result["total"], 1)
+        self.assertGreater(result["results"][0]["x_pos"], 0.0)
+
+
 if __name__ == "__main__":
     unittest.main()
