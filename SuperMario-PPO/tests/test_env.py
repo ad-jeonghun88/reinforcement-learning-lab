@@ -99,8 +99,9 @@ class TestNesMarioEnv(unittest.TestCase):
 
     def test_standing_still_ends_stuck(self):
         from env.mario_env import STUCK_PENALTY
+        stuck_limit_frames = self.env.reward['stuck_limit_frames']
         self.env.reset()
-        for _ in range(100):
+        for _ in range(stuck_limit_frames // self.env.frame_skip + 10):
             _, reward, done, info = self.env.step(0)  # NOOP
             if done:
                 break
@@ -115,6 +116,34 @@ class TestNesMarioEnv(unittest.TestCase):
                 break
         self.assertTrue(info['dead'])
         self.assertFalse(info['flag'])
+
+    def _hold_dash_jump(self, env) -> float:
+        """Keep pressing right+A+B; return the farthest x before the episode ends."""
+        env.reset()
+        max_x = 0.0
+        for _ in range(400):
+            _, _, done, info = env.step(4)  # right + A + B every step
+            max_x = max(max_x, info['x_pos'])
+            if done:
+                break
+        return max_x
+
+    def test_auto_release_jump_clears_tall_pipes(self):
+        # #32: 3rd pipe of 1-1 stands near x 736 px. Holding A through landings never jumps again.
+        self.assertGreater(self._hold_dash_jump(self.env), 900.0)
+
+    def test_without_auto_release_held_a_does_not_get_past_pipes(self):
+        from env.nes_mario_env import NesMarioEnvironment
+        env = NesMarioEnvironment(stage='1-1', frame_skip=4, auto_release_jump=False)
+        self.assertLess(self._hold_dash_jump(env), 736.0)
+
+    def test_a_released_action_keeps_other_buttons(self):
+        from env.actions import NES_ACTIONS
+        from env.nes_mario_env import A_RELEASED_ACTION
+        for index, buttons in enumerate(NES_ACTIONS):
+            released = NES_ACTIONS[A_RELEASED_ACTION[index]]
+            self.assertNotIn('A', released)
+            self.assertEqual(set(buttons) - {'A', 'NOOP'}, set(released) - {'NOOP'})
 
     def test_all_stages_rejected(self):
         from env.nes_mario_env import NesMarioEnvironment

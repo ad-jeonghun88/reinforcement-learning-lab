@@ -12,7 +12,7 @@ DEFAULT_CONFIG_PATH: Final = pathlib.Path(__file__).resolve().parent / 'config.y
 REQUIRED_KEYS: Final = {
     'train': (
         'stage', 'epochs', 'frame_skip', 'nes', 'headless', 'save', 'min_rollout_steps',
-        'snapshot_every', 'snapshot_dir',
+        'snapshot_every', 'snapshot_dir', 'nes_auto_release_jump',
     ),
     'ppo': (
         'lr', 'gamma', 'gae_lambda', 'clip_epsilon', 'epochs_per_update', 'batch_size',
