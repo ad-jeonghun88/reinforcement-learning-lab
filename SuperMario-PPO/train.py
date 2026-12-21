@@ -10,6 +10,7 @@ import time
 import argparse
 import pygame
 
+from config import load_config, override, snapshot_path
 from env.mario_env import MarioEnvironment
 from models.ppo_agent import MarioPPOAgent
 from gui.keys import is_held, match_key
@@ -17,15 +18,34 @@ from gui.screen_viewer import MarioScreenViewer
 
 
 def run_mario_training(
-    stage: str = "1-1",
-    episodes: int = 300,
-    lr: float = 0.00025,
-    model_save_path: str = "models/best_mario.pth",
-    checkpoint_load_path: str = None,
-    headless: bool = False,
-    frame_skip: int = 4,
-    use_nes: bool = False,
+    stage: str | None = None,
+    episodes: int | None = None,
+    lr: float | None = None,
+    model_save_path: str | None = None,
+    checkpoint_load_path: str | None = None,
+    headless: bool | None = None,
+    frame_skip: int | None = None,
+    use_nes: bool | None = None,
+    config_path: str | None = None,
+    snapshot_every: int | None = None,
+    snapshot_dir: str | None = None,
 ):
+    """Train with config.yaml values; any argument that is not None overrides the file."""
+    config = load_config(config_path)
+    train_cfg = override(
+        config['train'], stage=stage, epochs=episodes, save=model_save_path, headless=headless,
+        frame_skip=frame_skip, nes=use_nes, snapshot_every=snapshot_every,
+        snapshot_dir=snapshot_dir,
+    )
+    ppo_cfg = override(config['ppo'], lr=lr)
+    stage = train_cfg['stage']
+    episodes = train_cfg['epochs']
+    lr = ppo_cfg['lr']
+    model_save_path = train_cfg['save']
+    headless = train_cfg['headless']
+    frame_skip = train_cfg['frame_skip']
+    use_nes = train_cfg['nes']
+
     print("=" * 70)
     mode_tag = "파인튜닝(Fine-Tuning)" if checkpoint_load_path else "신규/전이 훈련"
     game_tag = "실제 NES 게임" if use_nes else "자체 엔진"
@@ -36,18 +56,23 @@ def run_mario_training(
     from env.actions import ACTIONS_NAMES
     if use_nes:
         from env.nes_mario_env import NesMarioEnvironment
-        env = NesMarioEnvironment(stage=stage, frame_skip=frame_skip)
+        env = NesMarioEnvironment(
+            stage=stage, frame_skip=frame_skip, reward=config['nes_reward'])
     else:
         env = MarioEnvironment(stage=stage, frame_skip=frame_skip)
     agent = MarioPPOAgent(
         in_channels=8,
         num_actions=len(ACTIONS_NAMES),
         lr=lr,
-        gamma=0.99,
-        gae_lambda=0.95,
-        clip_epsilon=0.20,
-        epochs_per_update=4,
-        batch_size=64,
+        gamma=ppo_cfg['gamma'],
+        gae_lambda=ppo_cfg['gae_lambda'],
+        clip_epsilon=ppo_cfg['clip_epsilon'],
+        epochs_per_update=ppo_cfg['epochs_per_update'],
+        batch_size=ppo_cfg['batch_size'],
+        reward_scale=ppo_cfg['reward_scale'],
+        value_coef=ppo_cfg['value_coef'],
+        entropy_coef=ppo_cfg['entropy_coef'],
+        max_grad_norm=ppo_cfg['max_grad_norm'],
     )
 
     # Checkpoint Loading (only when explicitly requested via --load)
@@ -75,6 +100,11 @@ def run_mario_training(
     stages_seq = ["1-1", "1-2", "1-3", "1-4"]
 
     try:
+        initial_snapshot = snapshot_path(train_cfg, 0)
+        if initial_snapshot is not None:
+            agent.save(str(initial_snapshot))
+            print(f"📸 학습 전 모델 저장: {initial_snapshot}", flush=True)
+
         for ep in range(1, episodes + 1):
             if stage == "all":
                 cur_s = stages_seq[current_stage_idx]
@@ -190,7 +220,7 @@ def run_mario_training(
                         )
 
             # Train PPO Network when sufficient diverse rollout steps have accumulated
-            if not is_human and len(agent.memory.states) >= 256:
+            if not is_human and len(agent.memory.states) >= train_cfg['min_rollout_steps']:
                 loss = agent.train()
 
             # Track Champion Model (ONLY overwritten when a TRUE ALL-TIME RECORD is broken!)
@@ -211,6 +241,11 @@ def run_mario_training(
                     is_new_record = True
 
             # Periodic Auto-Save Every 5 Epochs (Saves to checkpoint_latest, NEVER overwrites champion!)
+            episode_snapshot = snapshot_path(train_cfg, ep)
+            if episode_snapshot is not None:
+                agent.save(str(episode_snapshot))
+                print(f"📸 {ep}판 모델 저장: {episode_snapshot}", flush=True)
+
             is_periodic_save = False
             if ep % 5 == 0:
                 agent.save("models/checkpoint_latest.pth")
@@ -248,14 +283,18 @@ def run_mario_training(
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="SuperMario-PPO Training & Fine-Tuning")
-    parser.add_argument("--stage", type=str, default="1-1", choices=["1-1", "1-2", "1-3", "1-4", "all"], help="World stage")
-    parser.add_argument("--epochs", type=int, default=300, help="Total training epochs")
-    parser.add_argument("--lr", type=float, default=0.00025, help="Learning rate (use 0.00005 for fine-tuning)")
+    # Every option defaults to None: unset options keep the config.yaml value.
+    parser.add_argument("--config", type=str, default=None, help="Settings file (default: config.yaml)")
+    parser.add_argument("--stage", type=str, default=None, choices=["1-1", "1-2", "1-3", "1-4", "all"], help="World stage")
+    parser.add_argument("--epochs", type=int, default=None, help="Total training epochs")
+    parser.add_argument("--lr", type=float, default=None, help="Learning rate (use 0.00005 for fine-tuning)")
     parser.add_argument("--load", type=str, default=None, help="Base checkpoint path to fine-tune from")
-    parser.add_argument("--save", type=str, default="models/best_mario.pth", help="Checkpoint save path")
-    parser.add_argument("--headless", action="store_true", help="Headless ultra-speed mode")
-    parser.add_argument("--frame-skip", type=int, default=4, help="Repeat each action for N NES frames (same as SuperMario-MultiPPO)")
-    parser.add_argument("--nes", action="store_true", help="Train on the real NES game (gym-super-mario-bros) instead of the custom engine")
+    parser.add_argument("--save", type=str, default=None, help="Checkpoint save path")
+    parser.add_argument("--headless", action="store_true", default=None, help="Headless ultra-speed mode")
+    parser.add_argument("--frame-skip", type=int, default=None, help="Repeat each action for N NES frames (same as SuperMario-MultiPPO)")
+    parser.add_argument("--nes", action="store_true", default=None, help="Train on the real NES game (gym-super-mario-bros) instead of the custom engine")
+    parser.add_argument("--snapshot-every", type=int, default=None, help="Save a separate model every N games (0 = off)")
+    parser.add_argument("--snapshot-dir", type=str, default=None, help="Folder for those models")
 
     args = parser.parse_args()
     run_mario_training(
@@ -267,4 +306,7 @@ if __name__ == "__main__":
         headless=args.headless,
         frame_skip=args.frame_skip,
         use_nes=args.nes,
+        config_path=args.config,
+        snapshot_every=args.snapshot_every,
+        snapshot_dir=args.snapshot_dir,
     )

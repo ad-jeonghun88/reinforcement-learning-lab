@@ -9,6 +9,7 @@ import time
 import argparse
 import pygame
 
+from config import load_config, override
 from env.mario_env import MarioEnvironment
 from models.ppo_agent import MarioPPOAgent
 from gui.keys import is_held, match_key
@@ -16,12 +17,17 @@ from gui.screen_viewer import MarioScreenViewer
 
 
 def run_playback(
-    stage: str = "1-1",
+    stage: str | None = None,
     model_path: str = "models/champion_mario.pth",
     human_mode: bool = False,
-    frame_skip: int = 4,
-    use_nes: bool = False,
+    frame_skip: int | None = None,
+    use_nes: bool | None = None,
+    config_path: str | None = None,
 ):
+    """Play with config.yaml values; stage / frame_skip / use_nes override the file when set."""
+    config = load_config(config_path)
+    train_cfg = override(config['train'], stage=stage, frame_skip=frame_skip, nes=use_nes)
+    stage, frame_skip, use_nes = train_cfg['stage'], train_cfg['frame_skip'], train_cfg['nes']
     print("=" * 70)
     print(f"🍄  SuperMario-PPO: [{stage}] 60 FPS 마리오 자율 플레이 시연 시작")
     print("=" * 70, flush=True)
@@ -29,7 +35,8 @@ def run_playback(
     from env.actions import ACTIONS_NAMES
     if use_nes:
         from env.nes_mario_env import NesMarioEnvironment
-        env = NesMarioEnvironment(stage=stage, frame_skip=frame_skip)
+        env = NesMarioEnvironment(
+            stage=stage, frame_skip=frame_skip, reward=config['nes_reward'])
     else:
         env = MarioEnvironment(stage=stage, frame_skip=frame_skip)
     agent = MarioPPOAgent(in_channels=8, num_actions=len(ACTIONS_NAMES))
@@ -177,12 +184,14 @@ def run_playback(
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="SuperMario-PPO Playback")
-    parser.add_argument("--stage", type=str, default="1-1", choices=["1-1", "1-2", "1-3", "1-4"], help="Stage name")
+    # stage / frame-skip / nes default to None: unset options keep the config.yaml value.
+    parser.add_argument("--config", type=str, default=None, help="Settings file (default: config.yaml)")
+    parser.add_argument("--stage", type=str, default=None, choices=["1-1", "1-2", "1-3", "1-4"], help="Stage name")
     parser.add_argument("--model", type=str, default="models/champion_mario.pth", help="Model checkpoint path")
     parser.add_argument("--load", type=str, default=None, help="Model checkpoint path (alias for --model)")
     parser.add_argument("--human", action="store_true", help="Manual keyboard joypad mode")
-    parser.add_argument("--frame-skip", type=int, default=4, help="Frame skip matching the trained model (default: 4)")
-    parser.add_argument("--nes", action="store_true", help="Play the real NES game (gym-super-mario-bros) instead of the custom engine")
+    parser.add_argument("--frame-skip", type=int, default=None, help="Frame skip matching the trained model")
+    parser.add_argument("--nes", action="store_true", default=None, help="Play the real NES game (gym-super-mario-bros) instead of the custom engine")
 
     args = parser.parse_args()
     model_to_load = args.load if args.load is not None else args.model
@@ -192,4 +201,5 @@ if __name__ == "__main__":
         human_mode=args.human,
         frame_skip=args.frame_skip,
         use_nes=args.nes,
+        config_path=args.config,
     )
