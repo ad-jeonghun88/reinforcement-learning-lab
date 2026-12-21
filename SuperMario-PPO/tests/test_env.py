@@ -58,7 +58,7 @@ class TestSharedWithMultiMario(unittest.TestCase):
         multi = pathlib.Path(__file__).resolve().parents[2] / 'SuperMario-MultiPPO' / 'env'
         if not multi.is_dir():
             self.skipTest('SuperMario-MultiPPO is not next to this project')
-        for name in ('mario_env.py', 'actions.py', 'wrappers.py'):
+        for name in ('mario_env.py', 'actions.py', 'wrappers.py', 'nes_mario_env.py', 'nes_reward.yaml'):
             with self.subTest(file=name):
                 self.assertEqual(
                     (here / name).read_text(), (multi / name).read_text(),
@@ -164,7 +164,7 @@ class TestConfig(unittest.TestCase):
         import tempfile
         from config import load_config
         with tempfile.NamedTemporaryFile('w', suffix='.yaml', delete=False) as broken:
-            broken.write('train: {}\nppo: {}\nnes_reward: {}\n')
+            broken.write('train: {}\nppo: {}\n')
         with self.assertRaises(ValueError) as caught:
             load_config(broken.name)
         self.assertIn('ppo.lr', str(caught.exception))

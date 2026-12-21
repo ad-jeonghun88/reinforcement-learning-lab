@@ -18,11 +18,6 @@ REQUIRED_KEYS: Final = {
         'lr', 'gamma', 'gae_lambda', 'clip_epsilon', 'epochs_per_update', 'batch_size',
         'reward_scale', 'value_coef', 'entropy_coef', 'max_grad_norm',
     ),
-    'nes_reward': (
-        'progress_per_px', 'velocity_per_px', 'min_forward_px', 'not_moving_cost',
-        'no_progress_cost', 'new_max_x_margin_px', 'ground_run', 'mushroom', 'super_hit',
-        'death', 'stuck', 'stuck_limit_frames', 'clear', 'clear_super',
-    ),
 }
 
 
@@ -33,7 +28,7 @@ def load_config(path: str | pathlib.Path | None = None) -> dict[str, dict[str, A
         path: YAML file. None reads config.yaml next to this module.
 
     Returns:
-        Sections 'train', 'ppo' and 'nes_reward' as dicts.
+        Sections 'train' and 'ppo' as dicts.
 
     Raises:
         ValueError: if a section or key is missing.
