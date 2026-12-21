@@ -105,7 +105,7 @@ class MarioVisionHUD:
         pygame.draw.rect(surface, COLOR_BG, box_rect, border_radius=6)
         pygame.draw.rect(surface, COLOR_BORDER, box_rect, 1, border_radius=6)
 
-        hdr = self.font_main.render("👀 마리오 시각 입력 (8-Frame Stack)", True, COLOR_ACCENT)
+        hdr = self.font_main.render("마리오 시각 입력 (8-Frame Stack)", True, COLOR_ACCENT)
         surface.blit(hdr, (box_rect.x + 8, box_y + 4))
 
         # Render 8 mini frames in 2 rows of 4 (t-7..t-4, t-3..t)
@@ -140,7 +140,7 @@ class MarioVisionHUD:
         pygame.draw.rect(surface, COLOR_BG, box_rect, border_radius=6)
         pygame.draw.rect(surface, COLOR_BORDER, box_rect, 1, border_radius=6)
 
-        hdr = self.font_main.render(f"🎮 조이패드 행동 확률 ({len(ACTIONS_NAMES)} Actions)", True, COLOR_ACCENT)
+        hdr = self.font_main.render(f"조이패드 행동 확률 ({len(ACTIONS_NAMES)} Actions)", True, COLOR_ACCENT)
         surface.blit(hdr, (box_rect.x + 8, box_y + 4))
 
         # Softmax probabilities from last logits
@@ -193,7 +193,7 @@ class MarioVisionHUD:
         pygame.draw.rect(surface, COLOR_BORDER, box_rect, 1, border_radius=8)
 
         y_off = box_y + 8
-        line_h = 21
+        line_h = 19
 
         def draw_row(label: str, value: str, val_col: Tuple[int, int, int] = COLOR_TEXT):
             nonlocal y_off
@@ -207,7 +207,7 @@ class MarioVisionHUD:
         draw_row("플레이 모드:", mode_str, COLOR_GOLD if is_human else COLOR_GREEN)
 
         draw_row("학습 에포크 (Epoch):", f"{epoch}", COLOR_ACCENT)
-        draw_row("마리오 X 위치:", f"🚩 {x_pos:5.0f} px", COLOR_GREEN if x_pos > 1000 else COLOR_TEXT)
+        draw_row("마리오 X 위치:", f"{x_pos:5.0f} px", COLOR_GREEN if x_pos > 1000 else COLOR_TEXT)
         draw_row("1-1 스테이지 진행도:", f"{progress:5.1f} %", COLOR_GOLD if progress > 50 else COLOR_TEXT)
         draw_row("인게임 점수:", f"{score} 점", COLOR_GOLD)
         draw_row("남은 시간:", f"{time_left} 초", COLOR_TEXT)
@@ -230,7 +230,7 @@ class MarioVisionHUD:
         controls = [
             ("[SPACE]", "일시정지 / 계속"),
             ("[1 / 2 / 3]", "1x / 5x / 20x 배속 조절"),
-            ("[H]", "수동 조이패드 ↔ AI 전환"),
+            ("[H]", "수동 조이패드 / AI 전환"),
             ("[방향키 / Z / X]", "수동 이동 / 점프(A) / 대시(B)"),
             ("[S]", "챔피언 마리오 모델 즉시 저장"),
             ("[R]", "스테이지 즉시 리셋"),
@@ -240,4 +240,4 @@ class MarioVisionHUD:
             d_s = self.font_small.render(desc, True, COLOR_TEXT_DIM)
             surface.blit(k_s, (box_rect.x + 10, y_off))
             surface.blit(d_s, (box_rect.x + 115, y_off))
-            y_off += 15
+            y_off += 14

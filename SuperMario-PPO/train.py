@@ -12,6 +12,7 @@ import pygame
 
 from env.mario_env import MarioEnvironment
 from models.ppo_agent import MarioPPOAgent
+from gui.keys import is_held, match_key
 from gui.screen_viewer import MarioScreenViewer
 
 
@@ -91,20 +92,20 @@ def run_mario_training(
                             print("\n사용자가 훈련을 중단했습니다.")
                             return
                         elif event.type == pygame.KEYDOWN:
-                            if event.key == pygame.K_SPACE:
+                            if match_key(event, pygame.K_SPACE, pygame.KSCAN_SPACE):
                                 is_paused = not is_paused
-                            elif event.key == pygame.K_1:
+                            elif match_key(event, pygame.K_1, pygame.KSCAN_1):
                                 speed_multiplier = 1
-                            elif event.key == pygame.K_2:
+                            elif match_key(event, pygame.K_2, pygame.KSCAN_2):
                                 speed_multiplier = 5
-                            elif event.key == pygame.K_3:
+                            elif match_key(event, pygame.K_3, pygame.KSCAN_3):
                                 speed_multiplier = 20
-                            elif event.key == pygame.K_h:
+                            elif match_key(event, pygame.K_h, pygame.KSCAN_H):
                                 is_human = not is_human
-                            elif event.key == pygame.K_s:
+                            elif match_key(event, pygame.K_s, pygame.KSCAN_S):
                                 agent.save("models/champion_mario.pth")
                                 print("💾 챔피언 마리오 모델 수동 저장 완료!")
-                            elif event.key == pygame.K_r:
+                            elif match_key(event, pygame.K_r, pygame.KSCAN_R):
                                 done = True
 
                     if is_paused:
@@ -130,10 +131,13 @@ def run_mario_training(
                 # Action Selection
                 if is_human:
                     keys = pygame.key.get_pressed()
-                    is_right = keys[pygame.K_RIGHT]
-                    is_left = keys[pygame.K_LEFT]
-                    is_jump = keys[pygame.K_z] or keys[pygame.K_UP] or keys[pygame.K_SPACE]
-                    is_dash = keys[pygame.K_x]
+                    is_right = is_held(keys, pygame.K_RIGHT, pygame.KSCAN_RIGHT)
+                    is_left = is_held(keys, pygame.K_LEFT, pygame.KSCAN_LEFT)
+                    is_jump = (
+                        is_held(keys, pygame.K_z, pygame.KSCAN_Z)
+                        or is_held(keys, pygame.K_UP, pygame.KSCAN_UP)
+                        or is_held(keys, pygame.K_SPACE, pygame.KSCAN_SPACE))
+                    is_dash = is_held(keys, pygame.K_x, pygame.KSCAN_X)
 
                     if is_right and is_jump and is_dash:
                         chosen_action = 4
