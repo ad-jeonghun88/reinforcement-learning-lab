@@ -14,7 +14,7 @@ from typing import Final
 import pygame
 import torch
 
-from env.snake_env import GRID_SIZE, SnakeEnvironment
+from env.snake_env import END_CAUSE_NAMES, GRID_SIZE, SnakeEnvironment
 from gui.snake_viewer import SnakeViewer, match_key
 from models.policy_net import SnakePolicy
 
@@ -75,8 +75,8 @@ def main():
                 games += 1
                 scores.append(info['score'])
                 best = max(best, info['score'])
-                message = f'점수 {info["score"]} ({info["cause"]})'
-                print(f'🐍 {games}판: 점수 {info["score"]}, {info["steps"]}스텝, 끝: {info["cause"]}', flush=True)
+                message = f'점수 {info["score"]} ({END_CAUSE_NAMES[info["cause"]]})'
+                print(f'🐍 {games}판: 점수 {info["score"]}, {info["steps"]}스텝, 끝: {END_CAUSE_NAMES[info["cause"]]}', flush=True)
 
         human = meta.get('human_mean_score')
         viewer.draw(

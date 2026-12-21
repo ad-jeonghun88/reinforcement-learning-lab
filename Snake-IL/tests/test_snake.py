@@ -48,6 +48,15 @@ class TestSnakeRules(unittest.TestCase):
         self.env.heading = 1  # right, wall ahead
         self.assertEqual(self.env.state()[0], 1.0)
 
+    def test_circling_without_eating_ends_as_loop(self):
+        self.env.food = (0, 0)
+        done, info, steps = False, {}, 0
+        while not done:
+            _, _, done, info = self.env.step(Action.RIGHT)  # spin in a 2x2 square
+            steps += 1
+        self.assertEqual(info['cause'], 'loop')
+        self.assertLessEqual(steps, 8)
+
 
 class TestArrowKeys(unittest.TestCase):
     def test_arrow_to_relative_action(self):

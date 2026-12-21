@@ -16,7 +16,7 @@ from typing import Final
 import numpy as np
 import pygame
 
-from env.snake_env import GRID_SIZE, SnakeEnvironment, relative_action
+from env.snake_env import END_CAUSE_NAMES, GRID_SIZE, SnakeEnvironment, relative_action
 from gui.snake_viewer import SnakeViewer
 
 DEMO_DIR: Final = pathlib.Path(__file__).resolve().parent / 'demos'
@@ -101,7 +101,7 @@ def main():
                 states, actions, pending = [], [], []
                 env.reset()
                 is_started = False
-                message = f'점수 {info["score"]} ({info["cause"]}) - 방향키로 다음 판'
+                message = f'점수 {info["score"]} ({END_CAUSE_NAMES[info["cause"]]}) - 방향키로 다음 판'
 
         viewer.draw(
             env,

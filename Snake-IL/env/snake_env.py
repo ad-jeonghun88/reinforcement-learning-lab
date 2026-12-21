@@ -21,8 +21,12 @@ HEADING_NAMES: Final = ('위', '오른쪽', '아래', '왼쪽')
 
 FOOD_REWARD: Final = 10.0
 DEATH_PENALTY: Final = 10.0
-# Ends a game that loops forever without eating (an imitated policy can circle).
+# Backup end for a game that wanders too long without eating.
 STARVE_STEPS_PER_CELL: Final = 100
+
+END_CAUSE_NAMES: Final = {
+    'wall': '벽에 부딪힘', 'body': '몸에 부딪힘', 'loop': '같은 자리 맴돌기', 'starve': '너무 오래 못 먹음',
+}
 
 STATE_SIZE: Final = 11
 
@@ -79,6 +83,7 @@ class SnakeEnvironment:
         self.score = 0
         self.steps = 0
         self.steps_since_food = 0
+        self.seen_since_food: set[tuple] = set()
         self.done = False
         self.end_cause = ''
         self._place_food()
@@ -132,13 +137,20 @@ class SnakeEnvironment:
         if head == self.food:
             self.score += 1
             self.steps_since_food = 0
+            self.seen_since_food.clear()
             reward = FOOD_REWARD
             self._place_food()
         else:
             self.body.pop()
 
-        if self.steps_since_food >= STARVE_STEPS_PER_CELL * len(self.body):
+        # The exact same board again without eating: an always-best-action policy will repeat
+        # this cycle forever (an imitated policy often circles), so end the game.
+        board = (tuple(self.body), self.heading)
+        if board in self.seen_since_food:
+            self.done, self.end_cause = True, 'loop'
+        elif self.steps_since_food >= STARVE_STEPS_PER_CELL * len(self.body):
             self.done, self.end_cause = True, 'starve'
+        self.seen_since_food.add(board)
         return self.state(), reward, self.done, self.info()
 
     def _outside(self, cell: tuple[int, int]) -> bool:
