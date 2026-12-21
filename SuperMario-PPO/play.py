@@ -36,7 +36,8 @@ def run_playback(
     if use_nes:
         from env.nes_mario_env import NesMarioEnvironment
         env = NesMarioEnvironment(
-            stage=stage, frame_skip=frame_skip, reward=config['nes_reward'])
+            stage=stage, frame_skip=frame_skip, reward=config['nes_reward'],
+            auto_release_jump=config['train']['nes_auto_release_jump'])
     else:
         env = MarioEnvironment(stage=stage, frame_skip=frame_skip)
     agent = MarioPPOAgent(in_channels=8, num_actions=len(ACTIONS_NAMES))

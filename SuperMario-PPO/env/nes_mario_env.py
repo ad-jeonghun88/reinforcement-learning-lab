@@ -22,18 +22,38 @@ DEFAULT_STAGE_END_X: Final = 3161.0
 
 FRAME_STACK: Final = 8
 
+# SMB RAM 0x001D: Mario's float state (0 on the ground, 1 jumping, 2 falling, 3 flagpole).
+# Source: https://datacrystal.tcrf.net/wiki/Super_Mario_Bros./RAM_map
+RAM_FLOAT_STATE: Final = 0x001D
+FLOAT_STATE_GROUNDED: Final = 0
+
+
+def _without_a_button(actions: list[list[str]]) -> list[int]:
+    """For each action index, the index of the same buttons without A (itself if it has no A)."""
+    def strip_a(buttons: list[str]) -> list[str]:
+        rest = [b for b in buttons if b != 'A']
+        return rest or ['NOOP']
+    return [actions.index(strip_a(buttons)) for buttons in actions]
+
+
+A_RELEASED_ACTION: Final = _without_a_button(NES_ACTIONS)
+
 
 class NesMarioEnvironment:
     """Real NES Super Mario Bros, one stage, with frame skip and the 8-frame grayscale stack."""
 
     def __init__(
         self, stage: str = '1-1', frame_skip: int = 4, reward: dict[str, float] | None = None,
+        auto_release_jump: bool = True,
     ):
         """
         Args:
             stage: World-stage such as '1-1'. 'all' is not supported.
             frame_skip: NES frames to repeat each action for.
             reward: The 'nes_reward' section of config.yaml. None reads config.yaml.
+            auto_release_jump: Release A for one frame when Mario lands with A held. The game
+                only jumps on a new A press, so an agent that keeps choosing a jump action would
+                otherwise stand still against a tall pipe after the first jump (#32).
 
         Raises:
             ValueError: if stage is 'all'.
@@ -42,6 +62,7 @@ class NesMarioEnvironment:
             raise ValueError("--nes trains one stage at a time; pick 1-1 .. 1-4")
         self.stage = stage
         self.frame_skip = max(1, int(frame_skip))
+        self.auto_release_jump = auto_release_jump
         self.reward = reward if reward is not None else load_config()['nes_reward']
         self.frame_stacker = FrameStackWrapper(num_stack=FRAME_STACK)
         self.current_rgb_frame: np.ndarray | None = None
@@ -55,6 +76,24 @@ class NesMarioEnvironment:
         raw_env = gym_super_mario_bros.make(
             f'SuperMarioBros-{stage}-v0', apply_api_compatibility=True, render_mode=None)
         return JoypadSpace(raw_env, NES_ACTIONS)
+
+    def _ram(self) -> np.ndarray:
+        env = self.gym_env
+        while not hasattr(env, 'ram'):
+            env = env.env
+        return env.ram
+
+    def _is_grounded(self) -> bool:
+        return int(self._ram()[RAM_FLOAT_STATE]) == FLOAT_STATE_GROUNDED
+
+    def _frame_action(self, action: int) -> int:
+        """The action to send this NES frame: without A on the frame Mario lands."""
+        is_grounded = self._is_grounded()
+        has_landed = is_grounded and not self.was_grounded
+        self.was_grounded = is_grounded
+        if self.auto_release_jump and has_landed:
+            return A_RELEASED_ACTION[action]
+        return action
 
     def set_stage(self, stage: str):
         """Switch to another stage (rebuilds the emulator)."""
@@ -71,6 +110,7 @@ class NesMarioEnvironment:
         self.prev_status = info.get('status', 'small')
         self.start_life = info.get('life', 2)
         self.stuck_frames = 0
+        self.was_grounded = True
         return self.frame_stacker.reset(obs)
 
     def _frame_reward(self, info: Dict[str, Any]) -> tuple[float, bool]:
@@ -112,7 +152,7 @@ class NesMarioEnvironment:
         is_dead = False
         info: Dict[str, Any] = {}
         for _ in range(self.frame_skip):
-            obs, _, terminated, truncated, info = self.gym_env.step(action)
+            obs, _, terminated, truncated, info = self.gym_env.step(self._frame_action(action))
             self.current_rgb_frame = obs
             reward, is_stuck = self._frame_reward(info)
             total_reward += reward
