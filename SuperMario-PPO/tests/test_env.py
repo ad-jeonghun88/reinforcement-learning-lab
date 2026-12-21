@@ -145,6 +145,16 @@ class TestNesMarioEnv(unittest.TestCase):
             self.assertNotIn('A', released)
             self.assertEqual(set(buttons) - {'A', 'NOOP'}, set(released) - {'NOOP'})
 
+    def test_score_gain_adds_reward(self):
+        # #45: stomping a goomba raises the game score by 100.
+        self.env.reset()
+        frame = {'x_pos': self.env.prev_x, 'y_pos': self.env.prev_y, 'status': 'small',
+                 'score': self.env.prev_score}
+        without_gain, _ = self.env._frame_reward(dict(frame))
+        with_gain, _ = self.env._frame_reward(dict(frame, score=frame['score'] + 100))
+        self.assertAlmostEqual(
+            with_gain - without_gain, 100 * self.env.reward['score_per_point'], places=6)
+
     def test_all_stages_rejected(self):
         from env.nes_mario_env import NesMarioEnvironment
         with self.assertRaises(ValueError):

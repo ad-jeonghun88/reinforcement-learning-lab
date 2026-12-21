@@ -27,7 +27,7 @@ NES_REWARD_PATH: Final = pathlib.Path(__file__).with_name('nes_reward.yaml')
 NES_REWARD_KEYS: Final = (
     'progress_per_px', 'velocity_per_px', 'min_forward_px', 'not_moving_cost',
     'no_progress_cost', 'new_max_x_margin_px', 'ground_run', 'mushroom', 'super_hit',
-    'death', 'stuck', 'stuck_limit_frames', 'clear', 'clear_super',
+    'death', 'stuck', 'stuck_limit_frames', 'clear', 'clear_super', 'score_per_point',
 )
 
 
@@ -131,6 +131,7 @@ class NesMarioEnvironment:
         self.prev_x = self.max_x
         self.prev_y = float(info.get('y_pos', 0))
         self.prev_status = info.get('status', 'small')
+        self.prev_score = int(info.get('score', 0))
         self.start_life = info.get('life', 2)
         self.stuck_frames = 0
         self.was_grounded = True
@@ -165,6 +166,11 @@ class NesMarioEnvironment:
         elif self.prev_status != 'small' and status == 'small':
             reward -= rw['super_hit']
         self.prev_status = status
+        # Game score: stomping a goomba +100, coin +200, brick +50. The only signal for enemies
+        # the game gives without reading object positions from RAM (#45).
+        score = int(info.get('score', self.prev_score))
+        reward += max(0, score - self.prev_score) * rw['score_per_point']
+        self.prev_score = score
         self.prev_x, self.prev_y = x, y
         return reward, self.stuck_frames >= rw['stuck_limit_frames']
 
