@@ -1,6 +1,7 @@
 """
-Pygame window: the board on the left, a side panel with what the AI sees (the 11 inputs) and
-which action it picks (with probabilities for the AI, the pressed key for a human).
+Pygame window: the board on the left, optionally the network's signal flow in the middle, and a
+side panel with what the AI sees (the 11 inputs) and which action it picks (with probabilities for
+the AI, the pressed key for a human).
 """
 
 import os
@@ -10,6 +11,8 @@ import numpy as np
 import pygame
 
 from env.snake_env import ACTION_NAMES, STATE_NAMES, SnakeEnvironment
+from gui.network_view import NETWORK_W, NetworkView
+from models.policy_net import NetworkTrace
 
 CELL_PX: Final = 36
 PANEL_W: Final = 330
@@ -50,17 +53,19 @@ def match_key(event: pygame.event.Event, key: int, scancode: int) -> bool:
 
 
 class SnakeViewer:
-    def __init__(self, grid_size: int, title: str):
+    def __init__(self, grid_size: int, title: str, show_network: bool = False):
         pygame.init()
         self.grid_size = grid_size
         self.board_px = grid_size * CELL_PX
+        self.network_w = NETWORK_W if show_network else 0
         self.screen = pygame.display.set_mode(
-            (self.board_px + 2 * MARGIN_PX + PANEL_W, self.board_px + 2 * MARGIN_PX))
+            (self.board_px + 2 * MARGIN_PX + self.network_w + PANEL_W, self.board_px + 2 * MARGIN_PX))
         pygame.display.set_caption(title)
         self.clock = pygame.time.Clock()
         self.font_title = korean_font(20)
         self.font = korean_font(15)
         self.font_small = korean_font(13)
+        self.network_view = NetworkView(self.font, self.font_small) if show_network else None
 
     def close(self):
         pygame.quit()
@@ -73,9 +78,13 @@ class SnakeViewer:
         chosen_action: int | None,
         action_probs: np.ndarray | None = None,
         footer: Sequence[str] = (),
+        network_trace: NetworkTrace | None = None,
     ):
         self.screen.fill(COLOR_BG)
         self._draw_board(env)
+        if self.network_view is not None:
+            rect = pygame.Rect(self.board_px + 2 * MARGIN_PX, 0, self.network_w, self.screen.get_height())
+            self.network_view.draw(self.screen, rect, network_trace)
         self._draw_panel(env, mode_text, lines, chosen_action, action_probs, footer)
         pygame.display.flip()
 
@@ -103,7 +112,7 @@ class SnakeViewer:
         self.screen.blit(font.render(text, True, color), pos)
 
     def _draw_panel(self, env, mode_text, lines, chosen_action, action_probs, footer):
-        x0 = self.board_px + 2 * MARGIN_PX
+        x0 = self.board_px + 2 * MARGIN_PX + self.network_w
         pygame.draw.rect(self.screen, COLOR_PANEL, pygame.Rect(x0, 0, PANEL_W, self.screen.get_height()))
         x = x0 + 14
         y = 14
@@ -115,14 +124,15 @@ class SnakeViewer:
             self.screen.blit(value_surface, (x0 + PANEL_W - 16 - value_surface.get_width(), y))
             y += 22
 
-        y += 8
-        self._text('AI가 보는 입력 (11개)', (x, y), self.font, COLOR_ACCENT)
-        y += 24
-        for name, value in zip(STATE_NAMES, env.state()):
-            is_on = value > 0.5
-            pygame.draw.circle(self.screen, COLOR_ON if is_on else COLOR_OFF, (x + 7, y + 9), 6)
-            self._text(name, (x + 22, y), self.font_small, COLOR_TEXT if is_on else COLOR_DIM)
-            y += 19
+        if self.network_view is None:  # otherwise the inputs are labelled in the network view
+            y += 8
+            self._text('AI가 보는 입력 (11개)', (x, y), self.font, COLOR_ACCENT)
+            y += 24
+            for name, value in zip(STATE_NAMES, env.state()):
+                is_on = value > 0.5
+                pygame.draw.circle(self.screen, COLOR_ON if is_on else COLOR_OFF, (x + 7, y + 9), 6)
+                self._text(name, (x + 22, y), self.font_small, COLOR_TEXT if is_on else COLOR_DIM)
+                y += 19
 
         y += 10
         self._text('행동', (x, y), self.font, COLOR_ACCENT)

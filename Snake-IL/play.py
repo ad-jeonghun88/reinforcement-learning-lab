@@ -33,11 +33,12 @@ def main():
 
     policy, meta = SnakePolicy.load(args.model)
     env = SnakeEnvironment(grid_size=GRID_SIZE)
-    viewer = SnakeViewer(GRID_SIZE, 'Snake 모방학습 - AI 플레이')
+    viewer = SnakeViewer(GRID_SIZE, 'Snake 모방학습 - AI 플레이', show_network=True)
     speed = max(MIN_SPEED, min(MAX_SPEED, args.speed))
     is_paused, is_sampling = False, False
     games, best, scores = 0, 0, []
-    probs = policy.probabilities(env.state())
+    trace = policy.trace(env.state())
+    probs = torch.as_tensor(trace.probabilities)
     action: int | None = None
     message = ''
     move_timer_ms, end_timer_ms = 0.0, 0.0
@@ -68,7 +69,8 @@ def main():
                 end_timer_ms, message = 0.0, ''
         elif not is_paused and move_timer_ms >= 1000.0 / speed:
             move_timer_ms = 0.0
-            probs = policy.probabilities(env.state())
+            trace = policy.trace(env.state())
+            probs = torch.as_tensor(trace.probabilities)
             action = int(torch.multinomial(probs, 1)) if is_sampling else int(probs.argmax())
             _, _, done, info = env.step(action)
             if done:
@@ -93,6 +95,7 @@ def main():
             ],
             chosen_action=action,
             action_probs=probs.numpy(),
+            network_trace=trace,
             footer=[message, 'SPACE 일시정지 | D 고르기 방식', '- / + 속도 | ESC 종료'],
         )
 
