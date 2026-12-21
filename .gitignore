@@ -26,3 +26,8 @@ venv/
 *_orig_backup.pth
 *_live.pth
 *_tmp*.pth
+
+# Snake-IL: human demonstrations and trained models stay local
+Snake-IL/demos/
+Snake-IL/models/*.pth
+Snake-IL/logs/
