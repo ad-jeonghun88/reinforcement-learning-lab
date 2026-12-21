@@ -170,14 +170,22 @@ def run_multi_mario_training(
     start_update: int = 0,
     eval_episodes: int = 10,
     nes: bool = False,
+    ent_start: float = 0.070,
+    ent_end: float = 0.012,
 ) -> Dict[str, Any]:
+    """
+    Args:
+        ent_start: Entropy bonus weight at update 0. Lower it when fine-tuning a trained model:
+            0.070 scrambled a 1-1 policy that cleared 45% down to 0-10% within 20 updates (#49).
+        ent_end: Entropy bonus weight reached at 85% of total_updates.
+    """
     eval_stages = list(ALL_STAGES) if stage == "all" else [stage]
 
     print("=" * 78)
     print(f"🍄  SuperMario-MultiPPO: [{num_envs}개 동시 병렬 화면] [{stage}] 멀티스테이지 PPO 훈련")
     print(f"• 게임: {'실제 NES (에뮬레이터 ' + str(num_envs) + '개 병렬 프로세스)' if nes else '자체 엔진'}")
     print(f"• 스테이지: {', '.join(eval_stages)} | FrameSkip: {frame_skip} (8-Stack = {8 * frame_skip}프레임/{8 * frame_skip / 60:.2f}초) | 업데이트: {total_updates}회")
-    print(f"• 롤아웃: {rollout_steps}×{num_envs}={rollout_steps * num_envs}스텝 | LR: {lr} -> 3e-5 (Cosine) | Entropy: 0.070 -> 0.012 | RScale: 0.1")
+    print(f"• 롤아웃: {rollout_steps}×{num_envs}={rollout_steps * num_envs}스텝 | LR: {lr} -> 3e-5 (Cosine) | Entropy: {ent_start:.3f} -> {ent_end:.3f} | RScale: 0.1")
     if snapshot_every > 0:
         print(f"• 녹화용 스냅샷 저장: 매 {snapshot_every} 업데이트 -> {snapshot_dir}/")
     print("=" * 78, flush=True)
@@ -191,7 +199,7 @@ def run_multi_mario_training(
         gamma=0.99,
         gae_lambda=0.95,
         clip_epsilon=0.20,
-        c_ent=0.070,
+        c_ent=ent_start,
         epochs_per_update=4,
         batch_size=128,
         reward_scale=0.1,
@@ -206,7 +214,7 @@ def run_multi_mario_training(
     if start_update > 0:
         # Resume: continue the cosine LR / entropy schedules from where the previous run stopped.
         agent.update_lr_cosine(start_update, total_updates, lr_min=3e-5)
-        agent.update_entropy_linear(start_update, total_updates, ent_end=0.012)
+        agent.update_entropy_linear(start_update, total_updates, ent_end=ent_end)
         print(
             f"↻ 이어서 학습: Upd {start_update + 1}부터 {total_updates}까지 "
             f"(LR={agent.optimizer.param_groups[0]['lr']:.2e}, Ent={agent.c_ent:.3f})",
@@ -228,6 +236,11 @@ def run_multi_mario_training(
     else:
         best_eval = evaluate_mario_stages(agent, eval_stages, frame_skip=frame_skip, episodes=eval_episodes, nes=nes)
         print_eval_table(0, best_eval, label="BASELINE")
+        if checkpoint_load_path and os.path.exists(checkpoint_load_path):
+            # The loaded model is the bar to beat; save it so the best-model file exists even if
+            # no later evaluation beats it (#49).
+            agent.save(model_save_path)
+            print(f"💾 시작 모델을 최고 모델로 저장: {model_save_path}", flush=True)
     best_score_tuple = best_eval["score_tuple"]
 
     viewer = None
@@ -415,7 +428,7 @@ def run_multi_mario_training(
                 f"Upd {update} 학습",
             )
             agent.update_lr_cosine(update, total_updates, lr_min=3e-5)
-            agent.update_entropy_linear(update, total_updates, ent_end=0.012)
+            agent.update_entropy_linear(update, total_updates, ent_end=ent_end)
 
             if snapshot_every > 0 and update % snapshot_every == 0:
                 snap_path = os.path.join(snapshot_dir, f"upd_{update:04d}.pth")
@@ -496,6 +509,8 @@ if __name__ == "__main__":
     parser.add_argument("--eval-episodes", type=int, default=10, help="Stochastic evaluation episodes per stage (averaged; 5 swung mean progress by ~10%%p)")
     parser.add_argument("--start-update", type=int, default=0, help="Resume: update index already completed (continues LR/entropy schedules)")
     parser.add_argument("--headless", action="store_true", help="Headless ultra-speed mode")
+    parser.add_argument("--ent-start", type=float, default=0.070, help="Entropy bonus at update 0 (lower, e.g. 0.02, when fine-tuning)")
+    parser.add_argument("--ent-end", type=float, default=0.012, help="Entropy bonus reached at 85%% of updates")
     parser.add_argument("--nes", action="store_true", help="Real NES game (gym-super-mario-bros), one emulator process per env")
 
     args = parser.parse_args()
@@ -517,4 +532,6 @@ if __name__ == "__main__":
         start_update=args.start_update,
         eval_episodes=args.eval_episodes,
         nes=args.nes,
+        ent_start=args.ent_start,
+        ent_end=args.ent_end,
     )

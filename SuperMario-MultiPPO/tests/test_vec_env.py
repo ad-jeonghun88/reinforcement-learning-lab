@@ -245,5 +245,30 @@ class TestNesParallel(unittest.TestCase):
         self.assertGreater(result["results"][0]["x_pos"], 0.0)
 
 
+class TestFineTuneOptions(unittest.TestCase):
+    """#49: entropy schedule from the command line, starting model saved as the best model."""
+
+    def test_entropy_schedule_starts_and_ends_where_asked(self):
+        agent = MultiMarioPPOAgent(in_channels=8, num_actions=8, num_envs=1, c_ent=0.02)
+        self.assertAlmostEqual(agent.update_entropy_linear(0, 100, ent_end=0.005), 0.02)
+        self.assertAlmostEqual(agent.update_entropy_linear(85, 100, ent_end=0.005), 0.005)
+
+    def test_loaded_model_is_saved_as_best(self):
+        import tempfile
+        from train import run_multi_mario_training
+        with tempfile.TemporaryDirectory() as folder:
+            start = os.path.join(folder, "start.pth")
+            best = os.path.join(folder, "best.pth")
+            MultiMarioPPOAgent(in_channels=8, num_actions=8, num_envs=1).save(start)
+            # The trainer also writes models/champion_multi_mario.pth relative to the cwd.
+            self.addCleanup(os.chdir, os.getcwd())
+            os.chdir(folder)
+            run_multi_mario_training(
+                num_envs=2, stage="1-1", total_updates=1, rollout_steps=4, model_save_path=best,
+                checkpoint_load_path=start, headless=True, eval_every=0, eval_episodes=1,
+                ent_start=0.02, ent_end=0.005)
+            self.assertTrue(os.path.exists(best))
+
+
 if __name__ == "__main__":
     unittest.main()
