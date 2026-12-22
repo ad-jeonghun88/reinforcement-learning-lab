@@ -110,5 +110,21 @@ class TestNetworkTrace(unittest.TestCase):
         np.testing.assert_allclose(trace.probabilities, policy.probabilities(state).numpy(), rtol=1e-5)
 
 
+
+class TestDqn(unittest.TestCase):
+    def test_short_run_returns_a_curve(self):
+        from train_dqn import epsilon_for, train_dqn
+        steps = []
+        _, curve = train_dqn(games=4, eval_every=2, on_step=lambda env, a, st: steps.append(a) or True)
+        self.assertEqual([c['games'] for c in curve], [0, 2, 4])
+        self.assertEqual(curve[-1]['steps'], len(steps))
+        self.assertEqual(epsilon_for(0), 1.0)
+        self.assertAlmostEqual(epsilon_for(10_000), 0.01)
+
+    def test_stop_from_callback(self):
+        from train_dqn import train_dqn
+        _, curve = train_dqn(games=50, eval_every=10, on_step=lambda env, a, st: False)
+        self.assertEqual(len(curve), 1)
+
 if __name__ == '__main__':
     unittest.main()
