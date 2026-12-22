@@ -5,6 +5,7 @@ Enhanced with:
 2. Dedicated Reward & Penalty Engineering slides for all 3 projects.
 3. Input / Output Tensor Architecture breakdowns and 5-Step Agent Lifecycle Flowchart.
 4. Multi-Stage Transfer Learning & Comparative Reward Design Principles.
+5. Snake imitation learning (human demonstrations, behavior cloning) vs DQN on the same game.
 """
 
 import os
@@ -13,6 +14,9 @@ from pptx.util import Inches, Pt
 from pptx.enum.text import PP_ALIGN, MSO_ANCHOR
 from pptx.enum.shapes import MSO_SHAPE
 from pptx.dml.color import RGBColor
+from pptx.chart.data import CategoryChartData, XyChartData
+from pptx.enum.chart import XL_CHART_TYPE, XL_LABEL_POSITION, XL_LEGEND_POSITION, XL_MARKER_STYLE
+from pptx.enum.dml import MSO_LINE_DASH_STYLE
 
 OUTPUT_FILE = "Reinforcement_Learning_Engineering_Week.pptx"
 
@@ -633,11 +637,316 @@ def create_full_presentation():
     )
 
     # ========================================================
+    # SLIDES 10-13: Snake Imitation Learning vs DQN (before Mario)
+    # ========================================================
+    def add_card(slide, x, y, w, h, border=C_BORDER, fill=C_CARD_BG):
+        card = slide.shapes.add_shape(MSO_SHAPE.ROUNDED_RECTANGLE, Inches(x), Inches(y), Inches(w), Inches(h))
+        card.fill.solid()
+        card.fill.fore_color.rgb = fill
+        card.line.color.rgb = border
+        card.line.width = Pt(1.25)
+        card.adjustments[0] = 0.06
+        tf = card.text_frame
+        tf.word_wrap = True
+        tf.margin_left = tf.margin_right = Inches(0.2)
+        tf.margin_top = Inches(0.14)
+        tf.vertical_anchor = MSO_ANCHOR.TOP
+        return tf
+
+    def add_line(tf, text, size, color, bold=False, first=False, space_after=0):
+        p = tf.paragraphs[0] if first else tf.add_paragraph()
+        p.text = text
+        p.font.name = FONT_BODY
+        p.font.size = Pt(size)
+        p.font.bold = bold
+        p.font.color.rgb = color
+        p.space_after = Pt(space_after)
+        return p
+
+    def add_caption(slide, x, y, w, text):
+        tb = slide.shapes.add_textbox(Inches(x), Inches(y), Inches(w), Inches(0.3))
+        tf = tb.text_frame
+        tf.margin_left = tf.margin_top = tf.margin_right = tf.margin_bottom = 0
+        add_line(tf, text, 9.5, C_DIM, first=True)
+
+    def add_demo_box(slide, title, command):
+        tf = add_card(slide, 0.8, 6.15, 11.733, 0.9, border=C_GOLD, fill=RGBColor(45, 35, 10))
+        add_line(tf, title, 11, C_GOLD, bold=True, first=True)
+        add_line(tf, command, 11, C_WHITE, bold=True)
+
+    def add_insight_box(slide, title, desc):
+        tf = add_card(slide, 0.8, 6.15, 11.733, 0.9, border=C_CYAN, fill=C_CARD_BG2)
+        add_line(tf, f"💡 {title}", 11, C_GOLD, bold=True, first=True)
+        add_line(tf, desc, 9.8, C_WHITE)
+
+    def style_chart_text(chart, size=10):
+        chart.font.name = FONT_BODY
+        chart.font.size = Pt(size)
+        chart.font.color.rgb = C_DIM
+        for axis in (chart.category_axis, chart.value_axis):
+            axis.format.line.color.rgb = C_BORDER
+            axis.tick_labels.font.color.rgb = C_DIM
+            axis.tick_labels.font.size = Pt(size)
+        chart.value_axis.has_major_gridlines = True
+        chart.value_axis.major_gridlines.format.line.color.rgb = C_BORDER
+        chart.value_axis.major_gridlines.format.line.width = Pt(0.5)
+
+    def add_axis_title(axis, text):
+        axis.has_title = True
+        axis.axis_title.text_frame.text = text
+        font = axis.axis_title.text_frame.paragraphs[0].font
+        font.size = Pt(10)
+        font.bold = False
+        font.color.rgb = C_DIM
+        font.name = FONT_BODY
+
+    # --- SLIDE 10: Do you know Snake? Collecting data by hand ---
+    s_snake1 = prs.slides.add_slide(blank_layout)
+    set_bg(s_snake1)
+    add_header(s_snake1, "09. Imitation Learning: Human Demonstrations", "스네이크 게임을 아시나요? 사람 손으로 학습 데이터 모으기",
+               "빨간 먹이를 먹으면 한 칸 길어지고, 벽이나 몸에 부딪히면 끝 — 사람이 플레이한 기록이 곧 지도학습의 정답지(Label)")
+    if os.path.exists("assets/snake_record_screen.png"):
+        s_snake1.shapes.add_picture("assets/snake_record_screen.png", Inches(0.8), Inches(1.75), width=Inches(5.6))
+    add_caption(s_snake1, 0.8, 5.37, 5.6, "실제 기록 화면 (record_demos.py): 방향키로 플레이하면 매 칸마다 한 줄씩 저장")
+
+    tf_rec = add_card(s_snake1, 6.8, 1.75, 5.733, 4.2)
+    add_line(tf_rec, "📋 실제 기록 데이터: 한 칸 움직일 때마다 한 줄", 13, C_CYAN, bold=True, first=True)
+    add_line(tf_rec, "42점 판의 17 ~ 23번째 움직임 · 문제 = 입력 11개(0/1), 정답 = 사람이 고른 행동", 9.5, C_DIM)
+
+    demo_rows = [
+        ("17", (0, 0, 0), (0, 0, 0, 1), (1, 0, 0, 1), "직진"),
+        ("18", (0, 0, 0), (0, 0, 0, 1), (1, 0, 0, 1), "직진"),
+        ("19", (1, 0, 0), (0, 0, 0, 1), (1, 0, 0, 0), "오른쪽으로"),
+        ("20", (0, 0, 1), (1, 0, 0, 0), (1, 1, 0, 0), "직진"),
+        ("22", (0, 0, 1), (1, 0, 0, 0), (0, 1, 0, 0), "오른쪽으로"),
+        ("23", (0, 0, 0), (0, 1, 0, 0), (0, 1, 0, 0), "직진"),
+    ]
+    n_cols = 1 + 3 + 4 + 4 + 1
+    tbl_shape = s_snake1.shapes.add_table(2 + len(demo_rows), n_cols, Inches(7.0), Inches(2.55),
+                                          Inches(5.33), Inches(0.3 * (2 + len(demo_rows))))
+    tbl = tbl_shape.table
+    col_w = [0.42] + [0.3] * 11 + [1.61]
+    for i, w in enumerate(col_w):
+        tbl.columns[i].width = Inches(w)
+
+    def set_cell(cell, text, color=C_WHITE, bold=False, fill=C_CARD_BG, size=9):
+        cell.fill.solid()
+        cell.fill.fore_color.rgb = fill
+        cell.margin_left = cell.margin_right = Inches(0.02)
+        cell.margin_top = cell.margin_bottom = Inches(0.02)
+        cell.vertical_anchor = MSO_ANCHOR.MIDDLE
+        p = cell.text_frame.paragraphs[0]
+        p.text = text
+        p.alignment = PP_ALIGN.CENTER
+        p.font.name = FONT_BODY
+        p.font.size = Pt(size)
+        p.font.bold = bold
+        p.font.color.rgb = color
+
+    groups = [(0, 0, "칸"), (1, 3, "위험 (앞·오·왼)"), (4, 7, "가는 방향"), (8, 11, "먹이 방향"), (12, 12, "정답")]
+    for start, end, label in groups:
+        if end > start:
+            tbl.cell(0, start).merge(tbl.cell(0, end))
+        set_cell(tbl.cell(0, start), label, C_CYAN, bold=True, fill=C_CARD_BG2, size=8.5)
+    sub = ["", "앞", "오", "왼", "↑", "→", "↓", "←", "↑", "→", "↓", "←", "사람의 행동"]
+    for c, label in enumerate(sub):
+        set_cell(tbl.cell(1, c), label, C_DIM, bold=True, fill=C_CARD_BG2, size=8.5)
+    for r, (step, danger, heading, food, action) in enumerate(demo_rows, start=2):
+        set_cell(tbl.cell(r, 0), step, C_DIM)
+        for c, v in enumerate(danger + heading + food, start=1):
+            set_cell(tbl.cell(r, c), str(v), C_GOLD if v else C_BORDER, bold=bool(v))
+        is_turn = action != "직진"
+        set_cell(tbl.cell(r, 12), action, C_GREEN if is_turn else C_WHITE, bold=is_turn)
+
+    tf_stat = s_snake1.shapes.add_textbox(Inches(7.0), Inches(5.12), Inches(5.33), Inches(0.75)).text_frame
+    tf_stat.word_wrap = True
+    tf_stat.margin_left = tf_stat.margin_right = tf_stat.margin_top = tf_stat.margin_bottom = 0
+    add_line(tf_stat, "19번째 줄: 왼쪽 벽에 막혀(앞 위험) 먹이가 있는 위로 꺾음 → \"오른쪽으로 꺾기\"", 9.5, C_WHITE, first=True)
+    add_line(tf_stat, "모은 데이터: 사람 12판 · 2,737줄 (직진 82% · 꺾기 18%)", 10.5, C_GOLD, bold=True)
+
+    add_insight_box(s_snake1, "지도학습과 똑같은 데이터: 문제(입력 11개) + 정답(사람이 고른 행동)",
+                    "구몬 학습지처럼 '이 상황에선 이렇게'를 사람이 직접 채점해 준 셈입니다. 강화학습과 달리 점수 · 보상은 학습에 전혀 쓰지 않습니다.")
+
+    # --- SLIDE 11: Behavior cloning, then the AI plays ---
+    s_snake2 = prs.slides.add_slide(blank_layout)
+    set_bg(s_snake2)
+    add_header(s_snake2, "10. Imitation Learning: Behavior Cloning", "모델 학습 후: 사람을 따라 배운 스네이크 AI",
+               "기록 → 지도학습(분류) → AI 플레이 · \"같은 상황이면 사람과 같은 쪽으로\" 가도록 몇 초 만에 학습")
+    if os.path.exists("assets/snake_il_play.png"):
+        s_snake2.shapes.add_picture("assets/snake_il_play.png", Inches(0.8), Inches(1.7), width=Inches(7.4))
+    add_caption(s_snake2, 0.8, 4.7, 7.4, "AI 플레이 화면 (play.py): 가운데는 지금 이 칸에서 신경망을 흐르는 신호 (파랑 = 키움, 빨강 = 줄임)")
+
+    tf_pipe = add_card(s_snake2, 8.5, 1.7, 4.033, 2.95)
+    add_line(tf_pipe, "🧠 학습 과정 (Behavior Cloning)", 13, C_CYAN, bold=True, first=True, space_after=4)
+    for head, body in [
+        ("① 데이터", "사람 12판 · 2,737줄 (입력 11개 → 행동 3개)"),
+        ("② 신경망", "11 → 128 → 128 → 3, 정답 맞히기(교차 엔트로피)"),
+        ("③ 보정", "직진이 82%라 드문 꺾기에 가중치 · 학습은 수 초"),
+        ("④ 플레이", "확률이 가장 높은 행동을 고름"),
+    ]:
+        add_line(tf_pipe, head, 10.5, C_GOLD, bold=True)
+        add_line(tf_pipe, body, 9.5, C_WHITE, space_after=3)
+
+    stats = [
+        ("13.5점", "사람 기록 4판으로 학습", "200판 중 31%가 같은 자리 맴돌기로 끝남", C_CORAL),
+        ("19.6점", "사람 기록 12판으로 학습", "맴돌기 0% · 기록이 늘자 '모르는 상황'이 줄어듦", C_GREEN),
+        ("17.2점", "선생님(사람) 평균", "AI가 선생님을 넘음: 손 실수는 걸러지고 의도만 배움", C_CYAN),
+    ]
+    for i, (value, label, desc, color) in enumerate(stats):
+        tf_st = add_card(s_snake2, 0.8 + i * 3.98, 5.0, 3.773, 1.0, border=color)
+        tf_st.margin_top = Inches(0.08)
+        p = add_line(tf_st, value, 20, color, bold=True, first=True)
+        run = p.add_run()
+        run.text = f"  {label}"
+        run.font.size = Pt(10.5)
+        run.font.bold = True
+        run.font.color.rgb = C_WHITE
+        add_line(tf_st, desc, 9, C_DIM)
+
+    add_demo_box(s_snake2, "🎬 [LIVE DEMO 2] 모방학습 AI 플레이 (평균 점수는 같은 200판, 가장 높은 행동만)",
+                 "터미널 실행 명령어: cd Snake-IL && python play.py   |   영상: recordings/imitation_4games_vs_12games.mp4")
+
+    # --- SLIDE 12: The same Snake trained with DQN ---
+    s_snake3 = prs.slides.add_slide(blank_layout)
+    set_bg(s_snake3)
+    add_header(s_snake3, "11. Same Game, Reinforcement Learning (DQN)", "같은 스네이크를 DQN으로: 보상만 보고 스스로 배우기",
+               "같은 게임 · 같은 입력 11개 · 같은 신경망 — 사람 기록 없이 먹이 +10 / 죽음 −10 보상만으로 시행착오")
+    if os.path.exists("assets/snake_dqn_play.png"):
+        s_snake3.shapes.add_picture("assets/snake_dqn_play.png", Inches(0.8), Inches(1.7), width=Inches(5.0))
+    add_caption(s_snake3, 0.8, 4.9, 5.0, "DQN 학습 화면 (train_dqn.py): 400번째 판")
+
+    tf_dqn = add_card(s_snake3, 0.8, 5.2, 5.0, 0.82)
+    tf_dqn.margin_top = Inches(0.08)
+    add_line(tf_dqn, "1 ~ 40판: 0점 (무작위로 움직이며 보상을 겪어 봄)", 9.5, C_WHITE, first=True)
+    add_line(tf_dqn, "110판 38.8점 → 130판 4.9점 (시행착오라 출렁임)", 9.5, C_WHITE)
+    add_line(tf_dqn, "400판 후: 평균 25.1점 · 최고 48점 (같은 200판)", 9.5, C_GOLD, bold=True)
+
+    dqn_curve = [
+        (0, 0.0), (10, 0.0), (20, 0.0), (30, 0.0), (40, 0.0), (50, 18.6), (60, 2.0), (70, 6.5), (80, 14.9),
+        (90, 3.1), (100, 17.2), (110, 38.8), (120, 22.8), (130, 4.9), (140, 21.2), (150, 20.4), (160, 20.9),
+        (170, 20.6), (180, 25.6), (190, 20.2), (200, 22.5), (210, 22.7), (220, 20.2), (230, 23.3), (240, 24.6),
+        (250, 26.5), (260, 23.0), (270, 21.7), (280, 22.0), (290, 23.4), (300, 21.0), (310, 27.5), (320, 19.8),
+        (330, 23.2), (340, 25.8), (350, 22.6), (360, 22.6), (370, 22.7), (380, 25.6), (390, 19.1), (400, 27.2),
+    ]  # Snake-IL/train_dqn.py --seed 0, evaluated every 10 games on 50 games (greedy)
+    xy = XyChartData()
+    s_dqn = xy.add_series("강화학습 DQN (스스로 한 판 수)")
+    for games, score in dqn_curve:
+        s_dqn.add_data_point(games, score)
+    s_il = xy.add_series("모방학습 (배운 사람 기록 판 수)")
+    for games, score in [(4, 13.5), (12, 19.5)]:
+        s_il.add_data_point(games, score)
+    s_human = xy.add_series("사람 평균 17.2점")
+    for games in (0, 400):
+        s_human.add_data_point(games, 17.2)
+
+    tf_ch = add_card(s_snake3, 6.1, 1.7, 6.433, 4.32)
+    add_line(tf_ch, "📈 학습에 쓴 판 수에 따른 평균 점수 (50판 평가)", 12, C_CYAN, bold=True, first=True)
+    chart = s_snake3.shapes.add_chart(XL_CHART_TYPE.XY_SCATTER_LINES_NO_MARKERS, Inches(6.2), Inches(2.1),
+                                      Inches(6.233), Inches(3.85), xy).chart
+    style_chart_text(chart)
+    chart.has_legend = True
+    chart.legend.position = XL_LEGEND_POSITION.BOTTOM
+    chart.legend.include_in_layout = False
+    chart.legend.font.color.rgb = C_WHITE
+    chart.legend.font.size = Pt(9.5)
+    chart.category_axis.minimum_scale = 0
+    chart.category_axis.maximum_scale = 400
+    chart.category_axis.major_unit = 50
+    chart.value_axis.minimum_scale = 0
+    chart.value_axis.maximum_scale = 40
+    chart.value_axis.major_unit = 10
+    add_axis_title(chart.category_axis, "학습에 쓴 게임 판 수")
+    add_axis_title(chart.value_axis, "평균 점수")
+    line_dqn, line_il, line_human = chart.plots[0].series
+    line_dqn.smooth = False
+    line_dqn.format.line.color.rgb = C_CYAN
+    line_dqn.format.line.width = Pt(2.25)
+    line_il.format.line.fill.background()
+    line_il.marker.style = XL_MARKER_STYLE.CIRCLE
+    line_il.marker.size = 11
+    line_il.marker.format.fill.solid()
+    line_il.marker.format.fill.fore_color.rgb = C_GOLD
+    line_il.marker.format.line.color.rgb = C_GOLD
+    for point, label in zip(line_il.points, ("모방 4판", "모방 12판")):
+        point.data_label.has_text_frame = True
+        point.data_label.text_frame.text = label
+        point.data_label.position = XL_LABEL_POSITION.RIGHT
+        point.data_label.font.size = Pt(9)
+        point.data_label.font.bold = True
+        point.data_label.font.color.rgb = C_GOLD
+    line_human.smooth = False
+    line_human.format.line.color.rgb = C_DIM
+    line_human.format.line.width = Pt(1.25)
+    line_human.format.line.dash_style = MSO_LINE_DASH_STYLE.DASH
+
+    add_demo_box(s_snake3, "🎬 [LIVE DEMO 3] DQN 학습 장면 (1 ~ 40판, 100 · 200 · 300 · 400번째 판)",
+                 "터미널 실행 명령어: cd Snake-IL && python train_dqn.py   |   영상: recordings/dqn_training_1-40_100_200_300_400_1min.mp4")
+
+    # --- SLIDE 13: Imitation vs DQN ---
+    s_snake4 = prs.slides.add_slide(blank_layout)
+    set_bg(s_snake4)
+    add_header(s_snake4, "12. Imitation vs Reinforcement", "모방학습과 강화학습(DQN)은 무엇이 다른가",
+               "배우는 것은 같다: \"죽지 말고 먹이 쪽으로\" — 다른 것은 배우는 단서, 필요한 경험, 넘을 수 있는 한계")
+    compare_rows = [
+        ("구분", "📚 모방학습", "🎲 강화학습 DQN"),
+        ("배우는 단서", "사람이 고른 행동 (정답)", "보상 (먹이 +10 / 죽음 −10)"),
+        ("필요한 경험", "사람 12판 (2,737줄)", "스스로 400판 (약 7만 칸)"),
+        ("첫 성적", "학습 직후 바로 19.6점", "처음 40판은 계속 0점"),
+        ("안정성", "문제집 풀기처럼 안정적", "판마다 출렁임 (38.8 → 4.9)"),
+        ("실력 상한", "선생님 근처 (최고 39점)", "선생님을 넘음 (최고 48점)"),
+        ("약점", "기록에 없던 상황 → 맴돌기", "보상을 잘못 주면 꼼수를 배움"),
+    ]
+    cmp_shape = s_snake4.shapes.add_table(len(compare_rows), 3, Inches(0.8), Inches(1.75), Inches(7.0), Inches(4.2))
+    cmp_tbl = cmp_shape.table
+    for i, w in enumerate((1.5, 2.75, 2.75)):
+        cmp_tbl.columns[i].width = Inches(w)
+    for r, row in enumerate(compare_rows):
+        cmp_tbl.rows[r].height = Inches(0.6)
+        for c, text in enumerate(row):
+            cell = cmp_tbl.cell(r, c)
+            is_head = r == 0
+            color = C_CYAN if is_head else (C_DIM if c == 0 else C_WHITE)
+            set_cell(cell, text, color, bold=is_head or c == 0, fill=C_CARD_BG2 if is_head else C_CARD_BG, size=11)
+            cell.text_frame.paragraphs[0].alignment = PP_ALIGN.LEFT if c else PP_ALIGN.CENTER
+            cell.margin_left = Inches(0.12)
+
+    bars = CategoryChartData()
+    bars.categories = ["사람 (기록 12판)", "모방학습 12판", "DQN 400판"]
+    bars.add_series("평균 점수", (17.2, 19.6, 25.1))
+    bars.add_series("최고 점수", (49, 39, 48))
+    tf_bar = add_card(s_snake4, 8.1, 1.75, 4.433, 4.2)
+    add_line(tf_bar, "📊 같은 200판 성적 (사람은 기록한 12판)", 12, C_CYAN, bold=True, first=True)
+    bar_chart = s_snake4.shapes.add_chart(XL_CHART_TYPE.COLUMN_CLUSTERED, Inches(8.2), Inches(2.15),
+                                          Inches(4.233), Inches(3.7), bars).chart
+    style_chart_text(bar_chart)
+    bar_chart.has_legend = True
+    bar_chart.legend.position = XL_LEGEND_POSITION.BOTTOM
+    bar_chart.legend.include_in_layout = False
+    bar_chart.legend.font.color.rgb = C_WHITE
+    bar_chart.legend.font.size = Pt(9.5)
+    bar_chart.value_axis.minimum_scale = 0
+    bar_chart.value_axis.maximum_scale = 60
+    bar_chart.value_axis.major_unit = 10
+    plot = bar_chart.plots[0]
+    plot.gap_width = 60
+    plot.has_data_labels = True
+    plot.data_labels.font.size = Pt(9.5)
+    plot.data_labels.font.bold = True
+    plot.data_labels.font.color.rgb = C_WHITE
+    plot.data_labels.position = XL_LABEL_POSITION.OUTSIDE_END
+    for series, color in zip(plot.series, (C_CYAN, C_GOLD)):
+        series.format.fill.solid()
+        series.format.fill.fore_color.rgb = color
+
+    add_insight_box(s_snake4, "현장에서는 둘을 섞는다: 모방으로 시작 → 강화로 다듬기 (알파고: 기보 학습 → 자가 대국)",
+                    "모방학습은 실패 없이 바로 쓸 만해지고, 강화학습은 수십 판 실패한 뒤 선생님을 넘습니다. 보상이 드물거나 실패가 비싼 문제(실제 로봇 · AMR, 마리오의 어려운 구간)일수록 모방학습의 가치가 커집니다.")
+
+    # ========================================================
     # SLIDE 10: Project 2 - SuperMario-PPO Architecture & Vision
     # ========================================================
     s8 = prs.slides.add_slide(blank_layout)
     set_bg(s8)
-    add_header(s8, "09. Project 2: Vision-based RL", "마리오에게 닌텐도 패미컴 화면을 보여주다", "8-Frame Stack 시각 텐서와 Nature CNN + PPO를 활용한 1-1 ~ 1-4 자율 클리어")
+    add_header(s8, "13. Project 2: Vision-based RL", "마리오에게 닌텐도 패미컴 화면을 보여주다", "8-Frame Stack 시각 텐서와 Nature CNN + PPO를 활용한 1-1 ~ 1-4 자율 클리어")
 
     l_card8 = s8.shapes.add_shape(MSO_SHAPE.ROUNDED_RECTANGLE, Inches(0.8), Inches(1.75), Inches(5.6), Inches(4.3))
     l_card8.fill.solid()
@@ -682,7 +991,7 @@ def create_full_presentation():
     tf_dm8 = demo8.text_frame
     tf_dm8.word_wrap = True
     p = tf_dm8.paragraphs[0]
-    p.text = "🎬 [LIVE DEMO 2] 60 FPS 실시간 8-Frame Vision HUD 마리오 시연"
+    p.text = "🎬 [LIVE DEMO 4] 60 FPS 실시간 8-Frame Vision HUD 마리오 시연"
     p.font.size = Pt(11)
     p.font.bold = True
     p.font.color.rgb = C_GOLD
@@ -693,13 +1002,13 @@ def create_full_presentation():
     p.font.color.rgb = C_WHITE
 
     # ========================================================
-    # SLIDE 11: Project 2 - SuperMario-PPO Reward & Penalty Engineering
+    # SLIDE 15: Project 2 - SuperMario-PPO Reward & Penalty Engineering
     # ========================================================
     s9_rp = prs.slides.add_slide(blank_layout)
     set_bg(s9_rp)
     add_reward_penalty_slide(
         s9_rp,
-        "10. Project 2 Reward Engineering",
+        "14. Project 2 Reward Engineering",
         "슈퍼마리오의 보상과 패널티: 깃대를 향한 질주",
         "낙사와 굼바를 피해 깃대(Flagpole)까지 도달시키는 정밀 보상 설계",
         rewards=[
@@ -719,11 +1028,11 @@ def create_full_presentation():
     )
 
     # ========================================================
-    # SLIDE 12: SuperMario Troubleshooting & Items
+    # SLIDE 16: SuperMario Troubleshooting & Items
     # ========================================================
     s10 = prs.slides.add_slide(blank_layout)
     set_bg(s10)
-    add_header(s10, "11. Project 2 Troubleshooting", "깃대를 잡더니 고장났다? (실전 트러블슈팅)", "정책 붕괴(Policy Collapse) 방지, 슈퍼버섯 아이템 보상 및 피격 실드 보호 시스템")
+    add_header(s10, "15. Project 2 Troubleshooting", "깃대를 잡더니 고장났다? (실전 트러블슈팅)", "정책 붕괴(Policy Collapse) 방지, 슈퍼버섯 아이템 보상 및 피격 실드 보호 시스템")
 
     cards10 = [
         {
@@ -768,11 +1077,11 @@ def create_full_presentation():
         p.font.color.rgb = C_WHITE
 
     # ========================================================
-    # SLIDE 13: Multi-Stage Transfer Learning
+    # SLIDE 17: Multi-Stage Transfer Learning
     # ========================================================
     s11 = prs.slides.add_slide(blank_layout)
     set_bg(s11)
-    add_header(s11, "12. Multi-Stage Transfer Learning", "1-1을 깬 마리오의 뇌를 1-2(지하), 1-4(쿠파성)로 전이하다", "기존 챔피언 지능을 승계하여 10배 빠르게 새로운 맵을 정복하는 전이 학습(Transfer Learning)")
+    add_header(s11, "16. Multi-Stage Transfer Learning", "1-1을 깬 마리오의 뇌를 1-2(지하), 1-4(쿠파성)로 전이하다", "기존 챔피언 지능을 승계하여 10배 빠르게 새로운 맵을 정복하는 전이 학습(Transfer Learning)")
 
     l_card11 = s11.shapes.add_shape(MSO_SHAPE.ROUNDED_RECTANGLE, Inches(0.8), Inches(1.75), Inches(5.6), Inches(4.8))
     l_card11.fill.solid()
@@ -812,11 +1121,11 @@ def create_full_presentation():
         s11.shapes.add_picture("assets/transfer_learning.png", Inches(6.8), Inches(1.75), width=Inches(5.7))
 
     # ========================================================
-    # SLIDE 14: Project 3 - Survivor-PPO Architecture & Live Demo
+    # SLIDE 18: Project 3 - Survivor-PPO Architecture & Live Demo
     # ========================================================
     s12 = prs.slides.add_slide(blank_layout)
     set_bg(s12)
-    add_header(s12, "13. Project 3: 360° Bullet Hell Survival", "뱀파이어 서바이벌: 360도 전방위 레이더와 자율 생존", "64차원 레이더/상태 벡터와 PPO를 결합한 탄막 회피, 보석 파밍, 카이팅 시스템")
+    add_header(s12, "17. Project 3: 360° Bullet Hell Survival", "뱀파이어 서바이벌: 360도 전방위 레이더와 자율 생존", "64차원 레이더/상태 벡터와 PPO를 결합한 탄막 회피, 보석 파밍, 카이팅 시스템")
 
     l_card12 = s12.shapes.add_shape(MSO_SHAPE.ROUNDED_RECTANGLE, Inches(0.8), Inches(1.75), Inches(5.6), Inches(4.3))
     l_card12.fill.solid()
@@ -861,7 +1170,7 @@ def create_full_presentation():
     tf_dm12 = demo12.text_frame
     tf_dm12.word_wrap = True
     p = tf_dm12.paragraphs[0]
-    p.text = "🎬 [LIVE DEMO 3] 60 FPS 360° 탄막 회피 & 보석 사냥꾼 서바이버 실시간 시연"
+    p.text = "🎬 [LIVE DEMO 5] 60 FPS 360° 탄막 회피 & 보석 사냥꾼 서바이버 실시간 시연"
     p.font.size = Pt(11)
     p.font.bold = True
     p.font.color.rgb = RGBColor(255, 120, 200)
@@ -872,13 +1181,13 @@ def create_full_presentation():
     p.font.color.rgb = C_WHITE
 
     # ========================================================
-    # SLIDE 15: Project 3 - Survivor-PPO Reward & Penalty Engineering
+    # SLIDE 19: Project 3 - Survivor-PPO Reward & Penalty Engineering
     # ========================================================
     s13_rp = prs.slides.add_slide(blank_layout)
     set_bg(s13_rp)
     add_reward_penalty_slide(
         s13_rp,
-        "14. Project 3 Reward Engineering",
+        "18. Project 3 Reward Engineering",
         "서바이버의 보상과 패널티: 보석 사냥꾼과 탄막 회피",
         "캠핑(말뚝 딜) 꼼수를 타파하고 적극적 전장 탐험과 보석 파밍을 유도한 PBRS 보상 설계",
         rewards=[
@@ -898,11 +1207,11 @@ def create_full_presentation():
     )
 
     # ========================================================
-    # SLIDE 16: Comparative Reward Engineering Matrix
+    # SLIDE 20: Comparative Reward Engineering Matrix
     # ========================================================
     s14_mx = prs.slides.add_slide(blank_layout)
     set_bg(s14_mx)
-    add_header(s14_mx, "15. Reward Design Principles", "강화학습의 성패를 가르는 3대 보상 설계 원칙", "Sparse vs Dense Reward, Potential-Based Shaping, 그리고 보상 해킹(Reward Hacking) 극복기")
+    add_header(s14_mx, "19. Reward Design Principles", "강화학습의 성패를 가르는 3대 보상 설계 원칙", "Sparse vs Dense Reward, Potential-Based Shaping, 그리고 보상 해킹(Reward Hacking) 극복기")
 
     matrix_cards = [
         {
@@ -961,13 +1270,13 @@ def create_full_presentation():
     p.font.color.rgb = C_GOLD
 
     # ========================================================
-    # SLIDE 17: Conclusion, Multi-Agent Scalability & Q&A
+    # SLIDE 21: Conclusion, Multi-Agent Scalability & Q&A
     # ========================================================
     s15 = prs.slides.add_slide(blank_layout)
     set_bg(s15)
     add_header(
         s15,
-        "16. Conclusion & Industrial Scalability",
+        "20. Conclusion & Industrial Scalability",
         "외우는 AI에서 문제를 해결하는 능동형 Agent로",
         "8-스크린 병렬 강화학습(MultiPPO)부터 현대차 아틀라스 4,096대 GPU 시뮬레이션까지"
     )
@@ -1077,7 +1386,7 @@ def create_full_presentation():
     p.font.color.rgb = C_WHITE
 
     prs.save(OUTPUT_FILE)
-    print(f"✓ 각 프로젝트 보상/패널티 상세 슬라이드가 완비된 PPT 생성 완료: {OUTPUT_FILE} (총 17장)")
+    print(f"✓ 각 프로젝트 보상/패널티 상세 슬라이드가 완비된 PPT 생성 완료: {OUTPUT_FILE} (총 21장)")
 
 
 if __name__ == "__main__":
