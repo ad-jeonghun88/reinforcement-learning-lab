@@ -1,6 +1,6 @@
 # ==============================================================================
 # Reinforcement Learning Lab — Unified Python Dependencies
-# Supports: AutoRacer-DQN, SuperMario-PPO, SuperMario-MultiPPO, Survivor-PPO
+# Supports: AutoRacer-DQN, SuperMario-PPO, SuperMario-MultiPPO
 # ==============================================================================
 
 # Core Deep RL & Visualization

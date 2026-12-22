@@ -1,6 +1,6 @@
 # 🧠 Reinforcement Learning Lab (PyTorch + Pygame)
 
-PyTorch와 Pygame 60FPS 그래픽 엔진으로 직접 구현하고 학습한 **딥 강화학습(Deep RL) 프로젝트 4종**과 **Engineering Week 발표 자료·보상 엔지니어링 기록**을 담은 저장소입니다.
+PyTorch와 Pygame 60FPS 그래픽 엔진으로 직접 구현하고 학습한 **딥 강화학습(Deep RL) 프로젝트 3종**과 **Engineering Week 발표 자료·보상 엔지니어링 기록**을 담은 저장소입니다.
 
 ---
 
@@ -11,7 +11,6 @@ PyTorch와 Pygame 60FPS 그래픽 엔진으로 직접 구현하고 학습한 **�
 | **[AutoRacer-DQN](./AutoRacer-DQN/README.md)** | Double DQN (`10→64→64→5`) | 10D (7-Lidar + 속도 + 전방 2-CP 각도) | 5개 이산 행동 | 7개 서킷(좁은 90° 직각 코너 포함) × 정/역주행 14코스 + 랜덤 서킷 **18/18 100% 완주**, 실시간 신경망 HUD, 내장 MP4 녹화 |
 | **[SuperMario-PPO](./SuperMario-PPO/README.md)** | PPO + Nature CNN | `8×84×84` 흑백 8-Frame Stack | 8개 NES 조이패드 | 단일 대형 레트로 CRT 화면 + 8-Frame Vision HUD & 행동 확률 바 |
 | **[SuperMario-MultiPPO](./SuperMario-MultiPPO/README.md)** | Vectorized PPO + Shared CNN | 8개 병렬 환경 배치 텐서 | 8개 NES 조이패드 | 2×4 8분할 4-스테이지(`1-1`, `1-2`, `1-3 하늘다리`, `1-4 쿠파 성`) 동시 병렬 학습, Frame Skip 4, 내장 MP4 녹화 |
-| **[Survivor-PPO](./Survivor-PPO/README.md)** | PPO + 3단 LayerNorm MLP | 64D (360° 몬스터/보석 레이더 + 내부상태) | 9개 이동 방향 | 3종 자동 무기, 몬스터 군집, PBRS 경험치 보석 유도 보상 |
 
 ---
 
@@ -38,7 +37,7 @@ source .venv/bin/activate
 ```
 
 ### 3. Python 패키지 설치
-루트 통합 `requirements.txt` 한 번으로 4개 프로젝트와 발표 자료 스크립트 의존성을 모두 설치할 수 있습니다:
+루트 통합 `requirements.txt` 한 번으로 3개 프로젝트와 발표 자료 스크립트 의존성을 모두 설치할 수 있습니다:
 ```bash
 pip install --upgrade pip
 pip install -r requirements.txt
@@ -102,12 +101,6 @@ cd SuperMario-PPO
 python3 play.py --stage 1-1
 ```
 
-### 4) Survivor-PPO (360° 탄막 뱀파이어 서바이벌)
-```bash
-cd Survivor-PPO
-python3 play.py
-```
-
 ---
 
 ## ⌨️ GUI 조작 단축키 & 내장 MP4 녹화 (한/영 입력기 무관)
@@ -135,9 +128,6 @@ cd ../SuperMario-MultiPPO && python3 -m unittest discover -v tests
 
 # SuperMario-PPO
 cd ../SuperMario-PPO && python3 -m unittest discover -v tests
-
-# Survivor-PPO
-cd ../Survivor-PPO && python3 -m unittest discover -v tests
 ```
 
 ---
