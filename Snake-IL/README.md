@@ -43,6 +43,20 @@ python play.py
 - 대부분 직진이라, 학습할 때 드문 꺾기에 가중치를 더 줍니다
 - `demos/`, `models/*.pth` 는 git 에 올리지 않습니다
 
+## 🆚 강화학습(DQN)과 비교
+
+같은 게임 · 같은 입력 11개 · 같은 신경망으로 DQN 을 학습시켜, 판 수에 따른 실력을 모방학습과 비교합니다. DQN 은 사람 기록 없이 보상(먹이 +10, 죽음 −10)만 봅니다.
+
+```bash
+python train_dqn.py          # 400판, 학습 화면 켜짐 (1/2/3 속도, SPACE, ESC) -> models/dqn_snake.pth, logs/dqn_curve.json
+python plot_compare.py       # logs/il_vs_rl.png: DQN 학습 곡선과 모방학습 모델 점수
+python play.py --model models/dqn_snake.pth
+```
+
+- 평가는 모두 같은 50판, 가장 높은 행동만 골라서 합니다
+- 모방학습 점은 x 위치가 "배운 사람 기록 판 수"입니다
+- DQN 모델을 `play.py` 로 볼 때 행동 막대는 Q 값을 확률처럼 바꾼 것이라 참고용입니다
+
 ## ⚠️ 모방학습의 한계
 
 AI 는 사람이 가 본 상황만 배웁니다. 사람이 겪지 않은 상황(예: 몸이 아주 길 때)에서는 엉뚱하게 움직일 수 있고, 한 번 벗어나면 점점 더 낯선 상황으로 빠집니다. 이를 줄이는 방법이 DAgger(AI 가 플레이하는 중에 사람이 정답을 알려 주기)와, 모방으로 시작한 뒤 강화학습으로 다듬는 방법입니다.
